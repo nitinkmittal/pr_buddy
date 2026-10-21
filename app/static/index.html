@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PR Buddy</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🤖</text></svg>">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>PR Buddy</h1>
+      <span id="poll-status" class="muted">connecting…</span>
+    </div>
+    <nav class="actions">
+      <button id="btn-float" class="primary" title="Float the bot above all apps (Chrome / Edge)">⧉ Float bot</button>
+      <button id="btn-notify" title="Enable macOS notifications">🔔 Enable alerts</button>
+      <button id="btn-refresh" title="Poll GitHub now">↻ Refresh</button>
+      <button id="btn-settings" title="Settings">⚙ Settings</button>
+    </nav>
+  </header>
+
+  <div id="error-banner" class="banner" hidden></div>
+
+  <main class="layout">
+    <section class="hero" id="buddy-home">
+      <!-- #buddy moves into the floating Picture-in-Picture window and back -->
+      <div id="buddy" class="buddy" data-mood="chill">
+        <div class="buddy-top">
+          <div class="bot-wrap">
+            <svg class="bot" viewBox="0 0 120 124" aria-hidden="true">
+              <line class="antenna" x1="60" y1="24" x2="60" y2="10"/>
+              <circle class="antenna-tip" cx="60" cy="9" r="6"/>
+              <rect class="ear" x="8" y="48" width="12" height="22" rx="6"/>
+              <rect class="ear" x="100" y="48" width="12" height="22" rx="6"/>
+              <rect class="head" x="16" y="22" width="88" height="74" rx="32"/>
+              <rect class="face" x="27" y="34" width="66" height="48" rx="22"/>
+              <g class="brows">
+                <path d="M38 44 L52 47"/><path d="M82 44 L68 47"/>
+              </g>
+              <g class="eyes">
+                <ellipse class="eye" cx="46" cy="56" rx="6" ry="7.5"/>
+                <ellipse class="eye" cx="74" cy="56" rx="6" ry="7.5"/>
+              </g>
+              <g class="x-eyes">
+                <path d="M40 50 L52 62 M52 50 L40 62"/><path d="M68 50 L80 62 M80 50 L68 62"/>
+              </g>
+              <circle class="cheek" cx="36" cy="68" r="4"/>
+              <circle class="cheek" cx="84" cy="68" r="4"/>
+              <path class="mouth" d="M50 70 Q60 77 70 70"/>
+              <rect class="body" x="40" y="98" width="40" height="18" rx="9"/>
+            </svg>
+            <span id="bot-badge" class="bot-badge" hidden>0</span>
+          </div>
+          <div class="bubble" id="bubble">
+            <p id="bubble-text">Warming up…</p>
+            <a id="bubble-link" target="_blank" rel="noopener" hidden>open PR →</a>
+          </div>
+        </div>
+        <div class="buddy-counts">
+          <button class="count-pill review" data-jump="review"><b id="count-review">0</b> to review</button>
+          <button class="count-pill mine" data-jump="mine"><b id="count-attention">0</b> of <span id="count-mine">0</span> yours need you</button>
+        </div>
+        <div class="buddy-lists">
+          <h3>Needs your review</h3>
+          <ul id="mini-review" class="mini-list"></ul>
+          <h3>Your PRs</h3>
+          <ul id="mini-mine" class="mini-list"></ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" id="review">
+      <header><h2>Needs your review</h2><span class="count" id="review-count">0</span></header>
+      <ul id="review-list" class="pr-list"></ul>
+    </section>
+
+    <section class="panel" id="mine">
+      <header><h2>Your open PRs</h2><span class="count" id="mine-count">0</span></header>
+      <ul id="mine-list" class="pr-list"></ul>
+    </section>
+
+    <section class="panel" id="activity">
+      <header><h2>Activity</h2><button id="btn-clear" class="link">clear</button></header>
+      <ul id="activity-list" class="activity-list"></ul>
+    </section>
+  </main>
+
+  <dialog id="settings-dialog">
+    <form id="settings-form" method="dialog">
+      <header class="dialog-head"><h2>Settings</h2><button value="cancel" class="link" formnovalidate>✕</button></header>
+
+      <fieldset>
+        <legend>Polling</legend>
+        <label>Check GitHub every <input type="number" name="poll_interval_seconds" min="20" step="10" required> seconds</label>
+        <label class="check"><input type="checkbox" name="include_team_requests"> Include review requests sent to my teams</label>
+        <label class="check"><input type="checkbox" name="include_drafts"> Include draft PRs in my review queue</label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Repositories</legend>
+        <p class="hint">One pattern per line, e.g. <code>my-org/*</code> or <code>owner/repo</code>. Empty include list = all repos.</p>
+        <div class="two-col">
+          <label>Only include<textarea name="repo_include" rows="3" placeholder="my-org/*"></textarea></label>
+          <label>Exclude<textarea name="repo_exclude" rows="3" placeholder="my-org/sandbox"></textarea></label>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Alerts</legend>
+        <label class="check"><input type="checkbox" name="desktop_notifications"> macOS desktop notifications</label>
+        <label class="check"><input type="checkbox" name="sound"> Play a chirp on new updates</label>
+        <label class="check"><input type="checkbox" name="quiet_hours.enabled"> Quiet hours
+          <input type="time" name="quiet_hours.start"> to <input type="time" name="quiet_hours.end">
+        </label>
+        <p class="hint">Notify me when…</p>
+        <div id="notify-options" class="notify-grid"></div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Advanced</legend>
+        <label>GitHub GraphQL endpoint <input type="url" name="github_graphql_url" required></label>
+        <p class="hint">For GitHub Enterprise use <code>https://HOST/api/graphql</code>. The token comes from <code>GH_TOKEN</code> in <code>.env</code>.</p>
+      </fieldset>
+
+      <footer class="dialog-foot">
+        <span id="settings-status" class="muted"></span>
+        <button value="cancel" formnovalidate>Cancel</button>
+        <button id="btn-save" value="save" class="primary">Save</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
