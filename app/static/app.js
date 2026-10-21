@@ -40,9 +40,9 @@ let bubbleTimer = null;
 let pipWindow = null;
 let audioCtx = null;
 
-const $ = (sel, root = document) => root.querySelector(sel);
-const buddyEl = $("#buddy");
-const homeEl = $("#buddy-home");
+const findEl = (sel, root = document) => root.querySelector(sel);
+const buddyEl = findEl("#buddy");
+const homeEl = findEl("#buddy-home");
 
 function escapeHtml(text) {
   return String(text ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -126,7 +126,7 @@ function renderList(el, items, renderRow, kind, emptyText) {
 }
 
 function renderActivity(events) {
-  const el = $("#activity-list");
+  const el = findEl("#activity-list");
   if (!events.length) {
     el.innerHTML = `<li class="empty" style="display:block">No activity yet. I'll log updates here as they happen.</li>`;
     return;
@@ -143,16 +143,16 @@ function renderActivity(events) {
 function renderBuddy(s) {
   const mood = resolveMood(s);
   buddyEl.dataset.mood = mood;
-  $(".mouth", buddyEl).setAttribute("d", MOUTHS[mood]);
-  const badge = $("#bot-badge");
+  findEl(".mouth", buddyEl).setAttribute("d", MOUTHS[mood]);
+  const badge = findEl("#bot-badge");
   badge.hidden = !s.to_review.length;
   badge.textContent = s.to_review.length;
-  $("#count-review").textContent = s.to_review.length;
-  $("#count-attention").textContent = countAttention(s);
-  $("#count-mine").textContent = s.mine.length;
-  renderList($("#mini-review"), s.to_review.slice(0, 8), renderMiniRow, "review", "Nothing to review 🙌");
+  findEl("#count-review").textContent = s.to_review.length;
+  findEl("#count-attention").textContent = countAttention(s);
+  findEl("#count-mine").textContent = s.mine.length;
+  renderList(findEl("#mini-review"), s.to_review.slice(0, 8), renderMiniRow, "review", "Nothing to review 🙌");
   const sortedMine = [...s.mine].sort((a, b) => ATTENTION_STATUSES.has(b.status) - ATTENTION_STATUSES.has(a.status));
-  renderList($("#mini-mine"), sortedMine.slice(0, 8), renderMiniRow, "mine", "No open PRs");
+  renderList(findEl("#mini-mine"), sortedMine.slice(0, 8), renderMiniRow, "mine", "No open PRs");
   if (!bubbleTimer) showBubble(buildIdleMessage(s));
 }
 
@@ -160,8 +160,8 @@ function renderStatus(s) {
   const who = s.viewer ? `@${s.viewer.login}` : "";
   const when = s.last_poll ? `checked ${formatRelativeTime(s.last_poll)}` : "waiting for first check";
   const rate = s.rate_limit ? ` · ${s.rate_limit.remaining} API pts left` : "";
-  $("#poll-status").textContent = [who, when].filter(Boolean).join(" · ") + rate;
-  const banner = $("#error-banner");
+  findEl("#poll-status").textContent = [who, when].filter(Boolean).join(" · ") + rate;
+  const banner = findEl("#error-banner");
   banner.hidden = !s.error;
   banner.textContent = s.error ? `⚠ ${s.error}` : "";
 }
@@ -170,10 +170,10 @@ function renderAll() {
   if (!state) return;
   renderStatus(state);
   renderBuddy(state);
-  $("#review-count").textContent = state.to_review.length;
-  $("#mine-count").textContent = state.mine.length;
-  renderList($("#review-list"), state.to_review, renderPrRow, "review", "No PRs waiting on your review 🎈");
-  renderList($("#mine-list"), state.mine, renderPrRow, "mine", "You have no open PRs.");
+  findEl("#review-count").textContent = state.to_review.length;
+  findEl("#mine-count").textContent = state.mine.length;
+  renderList(findEl("#review-list"), state.to_review, renderPrRow, "review", "No PRs waiting on your review 🎈");
+  renderList(findEl("#mine-list"), state.mine, renderPrRow, "mine", "You have no open PRs.");
   renderActivity(state.events);
   const n = state.to_review.length;
   document.title = n ? `(${n}) PR Buddy` : "PR Buddy";
@@ -181,8 +181,8 @@ function renderAll() {
 }
 
 function showBubble(text, url) {
-  $("#bubble-text").textContent = text;
-  const link = $("#bubble-link");
+  findEl("#bubble-text").textContent = text;
+  const link = findEl("#bubble-link");
   link.hidden = !url;
   if (url) link.href = url;
 }
@@ -200,7 +200,7 @@ function runBubbleQueue() {
 }
 
 function bounceBot() {
-  const bot = $(".bot", buddyEl);
+  const bot = findEl(".bot", buddyEl);
   bot.classList.remove("bounce");
   void bot.getBoundingClientRect();
   bot.classList.add("bounce");
@@ -253,7 +253,7 @@ function connectStream() {
     if (data.type === "state") { state = data.state; renderAll(); }
     if (data.type === "events") announceEvents(data.events);
   };
-  source.onerror = () => { $("#poll-status").textContent = "reconnecting to PR Buddy…"; };
+  source.onerror = () => { findEl("#poll-status").textContent = "reconnecting to PR Buddy…"; };
 }
 
 async function openFloatingBuddy() {
@@ -280,7 +280,7 @@ async function openFloatingBuddy() {
 }
 
 function updateNotifyButton() {
-  const btn = $("#btn-notify");
+  const btn = findEl("#btn-notify");
   if (!("Notification" in window)) { btn.hidden = true; return; }
   btn.textContent = Notification.permission === "granted" ? "🔔 Alerts on" : "🔔 Enable alerts";
   btn.disabled = Notification.permission === "granted";
@@ -301,7 +301,7 @@ function getField(form, name) {
 }
 
 function fillSettingsForm(s, eventTypes) {
-  const form = $("#settings-form");
+  const form = findEl("#settings-form");
   getField(form, "poll_interval_seconds").value = s.poll_interval_seconds;
   getField(form, "github_graphql_url").value = s.github_graphql_url;
   getField(form, "repo_include").value = s.repo_include.join("\n");
@@ -312,14 +312,14 @@ function fillSettingsForm(s, eventTypes) {
   getField(form, "quiet_hours.enabled").checked = s.quiet_hours.enabled;
   getField(form, "quiet_hours.start").value = s.quiet_hours.start;
   getField(form, "quiet_hours.end").value = s.quiet_hours.end;
-  $("#notify-options").innerHTML = eventTypes.map(t => {
+  findEl("#notify-options").innerHTML = eventTypes.map(t => {
     const [icon, label] = EVENT_LABELS[t] || ["", t];
     return `<label class="check"><input type="checkbox" name="notify.${t}" ${s.notify[t] ? "checked" : ""}> ${icon} ${label}</label>`;
   }).join("");
 }
 
 function readSettingsForm() {
-  const form = $("#settings-form");
+  const form = findEl("#settings-form");
   const splitLines = v => v.split("\n").map(x => x.trim()).filter(Boolean);
   const notify = {};
   form.querySelectorAll('input[name^="notify."]').forEach(el => { notify[el.name.slice(7)] = el.checked; });
@@ -349,7 +349,7 @@ async function loadSettings() {
 }
 
 async function saveSettings() {
-  const status = $("#settings-status");
+  const status = findEl("#settings-status");
   status.textContent = "saving…";
   const resp = await fetch("/api/settings", {
     method: "PUT",
@@ -364,15 +364,15 @@ async function saveSettings() {
 }
 
 function bindUi() {
-  $("#btn-float").addEventListener("click", openFloatingBuddy);
-  $("#btn-notify").addEventListener("click", requestNotifications);
-  $("#btn-refresh").addEventListener("click", () => fetch("/api/refresh", { method: "POST" }));
-  $("#btn-clear").addEventListener("click", () => fetch("/api/events/clear", { method: "POST" }));
-  $("#btn-settings").addEventListener("click", async () => { await loadSettings(); $("#settings-dialog").showModal(); });
-  $("#settings-form").addEventListener("submit", async e => {
+  findEl("#btn-float").addEventListener("click", openFloatingBuddy);
+  findEl("#btn-notify").addEventListener("click", requestNotifications);
+  findEl("#btn-refresh").addEventListener("click", () => fetch("/api/refresh", { method: "POST" }));
+  findEl("#btn-clear").addEventListener("click", () => fetch("/api/events/clear", { method: "POST" }));
+  findEl("#btn-settings").addEventListener("click", async () => { await loadSettings(); findEl("#settings-dialog").showModal(); });
+  findEl("#settings-form").addEventListener("submit", async e => {
     if (e.submitter?.value !== "save") return;
     e.preventDefault();
-    if (await saveSettings()) $("#settings-dialog").close();
+    if (await saveSettings()) findEl("#settings-dialog").close();
   });
   document.querySelectorAll("[data-jump]").forEach(btn => btn.addEventListener("click", () => {
     window.focus();
