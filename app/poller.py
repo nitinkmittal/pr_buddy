@@ -1,0 +1,131 @@
+import asyncio
+import json
+import logging
+import os
+from datetime import datetime, timezone
+
+from . import settings as settings_store
+from .github import GitHubClient, GitHubError
+from .tracker import (
+    build_closed_events,
+    build_mine_events,
+    build_review_list_events,
+    list_removed_prs,
+    resolve_pr_status,
+)
+
+log = logging.getLogger("pr-buddy")
+STATE_PATH = settings_store.DATA_DIR / "state.json"
+MAX_EVENTS = 100
+
+
+def get_token() -> str:
+    return os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
+
+
+class Poller:
+    def __init__(self):
+        self.subscribers: set[asyncio.Queue] = set()
+        self.wake = asyncio.Event()
+        self.snapshot = {"viewer": None, "to_review": [], "mine": [], "rate_limit": None}
+        self.events: list[dict] = []
+        self.last_poll: str | None = None
+        self.error: str | None = None
+        self.has_baseline = False
+        self.load_state()
+
+    def load_state(self):
+        if not STATE_PATH.exists():
+            return
+        try:
+            saved = json.loads(STATE_PATH.read_text())
+        except json.JSONDecodeError:
+            return
+        self.snapshot = saved.get("snapshot", self.snapshot)
+        self.events = saved.get("events", [])
+        self.last_poll = saved.get("last_poll")
+        self.has_baseline = bool(self.last_poll)
+
+    def save_state(self):
+        settings_store.DATA_DIR.mkdir(parents=True, exist_ok=True)
+        payload = {"snapshot": self.snapshot, "events": self.events, "last_poll": self.last_poll}
+        STATE_PATH.write_text(json.dumps(payload))
+
+    def build_public_state(self) -> dict:
+        mine = [{**pr, "status": resolve_pr_status(pr)} for pr in self.snapshot["mine"]]
+        return {
+            "viewer": self.snapshot["viewer"],
+            "rate_limit": self.snapshot["rate_limit"],
+            "to_review": self.snapshot["to_review"],
+            "mine": mine,
+            "events": self.events,
+            "last_poll": self.last_poll,
+            "error": self.error,
+            "token_configured": bool(get_token()),
+        }
+
+    def add_subscriber(self) -> asyncio.Queue:
+        queue: asyncio.Queue = asyncio.Queue(maxsize=50)
+        self.subscribers.add(queue)
+        return queue
+
+    def remove_subscriber(self, queue: asyncio.Queue):
+        self.subscribers.discard(queue)
+
+    def broadcast(self, message: dict):
+        for queue in list(self.subscribers):
+            if queue.full():
+                queue.get_nowait()
+            queue.put_nowait(message)
+
+    def request_refresh(self):
+        self.wake.set()
+
+    async def run_poll(self, client: GitHubClient, settings: dict) -> list[dict]:
+        fresh = await client.fetch_dashboard(settings)
+        viewer = fresh["viewer"]["login"]
+        new_events: list[dict] = []
+        # First poll only sets a baseline so we don't flood with notifications.
+        if self.has_baseline and self.snapshot["viewer"] and self.snapshot["viewer"]["login"] == viewer:
+            new_events += build_review_list_events(self.snapshot["to_review"], fresh["to_review"])
+            new_events += build_mine_events(self.snapshot["mine"], fresh["mine"], viewer)
+            removed = list_removed_prs(self.snapshot["mine"], fresh["mine"])
+            if removed:
+                states = await client.fetch_pr_states([pr["id"] for pr in removed])
+                new_events += build_closed_events(removed, states)
+        notify = settings["notify"]
+        new_events = [e for e in new_events if notify.get(e["type"], True)]
+        self.snapshot = fresh
+        self.has_baseline = True
+        self.events = (new_events[::-1] + self.events)[:MAX_EVENTS]
+        return new_events
+
+    async def run_forever(self):
+        client, client_key = None, None
+        while True:
+            settings = settings_store.load_settings()
+            token = get_token()
+            if not token:
+                self.error = "GH_TOKEN is not set. Add it to .env and restart the container."
+            else:
+                key = (token, settings["github_graphql_url"])
+                if client_key != key:
+                    if client:
+                        await client.close()
+                    client, client_key = GitHubClient(token, settings["github_graphql_url"]), key
+                try:
+                    new_events = await self.run_poll(client, settings)
+                    self.error = None
+                    self.last_poll = datetime.now(timezone.utc).isoformat()
+                    self.save_state()
+                    if new_events:
+                        self.broadcast({"type": "events", "events": new_events})
+                except (GitHubError, OSError, KeyError, ValueError) as exc:
+                    log.warning("poll failed: %s", exc)
+                    self.error = str(exc) or exc.__class__.__name__
+            self.broadcast({"type": "state", "state": self.build_public_state()})
+            self.wake.clear()
+            try:
+                await asyncio.wait_for(self.wake.wait(), timeout=settings["poll_interval_seconds"])
+            except asyncio.TimeoutError:
+                pass

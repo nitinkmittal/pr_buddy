@@ -19,7 +19,7 @@ def index_by_id(prs: list[dict]) -> dict[str, dict]:
     return {pr["id"]: pr for pr in prs}
 
 
-def build_review_list_events(prev: list[dict], curr: list[dict], viewer: str) -> list[dict]:
+def build_review_list_events(prev: list[dict], curr: list[dict]) -> list[dict]:
     events = []
     before, after = index_by_id(prev), index_by_id(curr)
     for pr_id, pr in after.items():
