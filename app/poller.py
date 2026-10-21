@@ -4,6 +4,8 @@ import logging
 import os
 from datetime import datetime, timezone
 
+import httpx
+
 from . import settings as settings_store
 from .github import GitHubClient, GitHubError
 from .tracker import (
@@ -103,6 +105,7 @@ class Poller:
     async def run_forever(self):
         client, client_key = None, None
         while True:
+            self.wake.clear()
             settings = settings_store.load_settings()
             token = get_token()
             if not token:
@@ -120,11 +123,10 @@ class Poller:
                     self.save_state()
                     if new_events:
                         self.broadcast({"type": "events", "events": new_events})
-                except (GitHubError, OSError, KeyError, ValueError) as exc:
+                except (GitHubError, httpx.HTTPError, KeyError, ValueError) as exc:
                     log.warning("poll failed: %s", exc)
                     self.error = str(exc) or exc.__class__.__name__
             self.broadcast({"type": "state", "state": self.build_public_state()})
-            self.wake.clear()
             try:
                 await asyncio.wait_for(self.wake.wait(), timeout=settings["poll_interval_seconds"])
             except asyncio.TimeoutError:

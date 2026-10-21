@@ -1,0 +1,89 @@
+import asyncio
+import json
+import logging
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+
+from . import settings as settings_store
+from .poller import Poller
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+STATIC_DIR = Path(__file__).parent / "static"
+poller: Poller | None = None
+
+
+@asynccontextmanager
+async def run_lifespan(app: FastAPI):
+    global poller
+    poller = Poller()
+    task = asyncio.create_task(poller.run_forever())
+    yield
+    task.cancel()
+
+
+app = FastAPI(title="PR Buddy", lifespan=run_lifespan)
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+@app.get("/")
+async def get_index():
+    return FileResponse(STATIC_DIR / "index.html")
+
+
+@app.get("/healthz")
+async def get_health():
+    return {"ok": True}
+
+
+@app.get("/api/state")
+async def get_state():
+    return poller.build_public_state()
+
+
+@app.get("/api/settings")
+async def get_settings():
+    return {"settings": settings_store.load_settings(), "event_types": settings_store.EVENT_TYPES}
+
+
+@app.put("/api/settings")
+async def update_settings(request: Request):
+    saved = settings_store.save_settings(await request.json())
+    poller.request_refresh()
+    return {"settings": saved}
+
+
+@app.post("/api/refresh")
+async def trigger_refresh():
+    poller.request_refresh()
+    return {"ok": True}
+
+
+@app.post("/api/events/clear")
+async def clear_events():
+    poller.events = []
+    poller.save_state()
+    poller.broadcast({"type": "state", "state": poller.build_public_state()})
+    return {"ok": True}
+
+
+@app.get("/api/stream")
+async def stream_updates(request: Request):
+    queue = poller.add_subscriber()
+
+    async def generate_messages():
+        try:
+            yield f"data: {json.dumps({'type': 'state', 'state': poller.build_public_state()})}\n\n"
+            while not await request.is_disconnected():
+                try:
+                    message = await asyncio.wait_for(queue.get(), timeout=15)
+                    yield f"data: {json.dumps(message)}\n\n"
+                except asyncio.TimeoutError:
+                    yield ": keepalive\n\n"
+        finally:
+            poller.remove_subscriber(queue)
+
+    return StreamingResponse(generate_messages(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
