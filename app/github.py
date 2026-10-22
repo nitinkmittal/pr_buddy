@@ -1,4 +1,6 @@
 import fnmatch
+import os
+import ssl
 
 import httpx
 
@@ -94,11 +96,17 @@ def filter_pull_requests(prs: list[dict], settings: dict) -> list[dict]:
     return [pr for pr in prs if check_repo_allowed(pr["repo"], settings["repo_include"], settings["repo_exclude"])]
 
 
+def build_ssl_context() -> ssl.SSLContext:
+    # httpx defaults to certifi; honour SSL_CERT_FILE so corporate CAs are trusted.
+    return ssl.create_default_context(cafile=os.environ.get("SSL_CERT_FILE") or None)
+
+
 class GitHubClient:
     def __init__(self, token: str, graphql_url: str):
         self.graphql_url = graphql_url
         self.http = httpx.AsyncClient(
             timeout=30,
+            verify=build_ssl_context(),
             headers={"Authorization": f"Bearer {token}", "User-Agent": "pr-buddy"},
         )
 

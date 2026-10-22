@@ -1,6 +1,8 @@
 services:
   pr-buddy:
-    build: .
+    build:
+      context: .
+      target: app
     container_name: pr-buddy
     restart: unless-stopped
     environment:
