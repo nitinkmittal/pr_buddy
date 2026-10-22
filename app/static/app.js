@@ -76,6 +76,14 @@ function escapeHtml(text) {
   return String(text ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
+// Escaping stops HTML injection but not javascript: links, so only allow web URLs.
+function getSafeUrl(url) {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.href : "#";
+  } catch { return "#"; }
+}
+
 function formatRelativeTime(iso) {
   if (!iso) return "";
   const secs = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
@@ -202,18 +210,18 @@ function formatRepo(repo) {
 function renderSize(pr) {
   if (pr.additions == null) return "";
   const files = pr.changed_files === 1 ? "1 file" : `${pr.changed_files} files`;
-  return `<span class="size" title="${files} changed"><span class="add">+${pr.additions}</span> <span class="del">−${pr.deletions}</span></span>`;
+  return `<span class="size" title="${files} changed"><span class="add">+${escapeHtml(pr.additions)}</span> <span class="del">−${escapeHtml(pr.deletions)}</span></span>`;
 }
 
 function renderPrRow(pr, kind) {
-  const checks = `<span class="ci ${pr.checks || ""}" title="Checks: ${(pr.checks || "none").toLowerCase()}"></span>`;
+  const checks = `<span class="ci ${escapeHtml(pr.checks || "")}" title="Checks: ${escapeHtml((pr.checks || "none").toLowerCase())}"></span>`;
   const bot = pr.is_bot ? `<span class="bot-tag">bot</span>` : "";
   const meta = [`<span class="repo-tag" title="${escapeHtml(pr.repo)}">${escapeHtml(formatRepo(pr.repo))}</span>`];
   let chip = "";
   if (kind === "mine") {
     if (pr.pending_reviewers.length) meta.push(`<span>Waiting on ${escapeHtml(pr.pending_reviewers.join(", "))}</span>`);
-    meta.push(`<span>💬 ${pr.comments}</span>`, `<span>Updated ${formatRelativeTime(pr.updated_at)}</span>`);
-    chip = `<span class="chip ${pr.status}">${STATUS_LABELS[pr.status] || pr.status}</span>`;
+    meta.push(`<span>💬 ${escapeHtml(pr.comments)}</span>`, `<span>Updated ${formatRelativeTime(pr.updated_at)}</span>`);
+    chip = `<span class="chip ${escapeHtml(pr.status)}">${escapeHtml(STATUS_LABELS[pr.status] || pr.status)}</span>`;
   } else {
     meta.push(`<span>${escapeHtml(pr.author)}${bot}</span>`, `<span>Updated ${formatRelativeTime(pr.updated_at)}</span>`);
     const age = getAgeDays(pr.created_at);
@@ -221,8 +229,8 @@ function renderPrRow(pr, kind) {
     else if (age > 2) chip = `<span class="chip ${age > 14 ? "bad" : "warn"}" title="Opened ${new Date(pr.created_at).toLocaleDateString()}">Open ${Math.floor(age)}d</span>`;
   }
   return `<li class="pr-row">
-    <img class="avatar" src="${escapeHtml(pr.author_avatar)}" alt="" loading="lazy">
-    <div><a class="pr-title" href="${escapeHtml(pr.url)}" target="_blank" rel="noopener">${escapeHtml(pr.title)}<span class="num">#${pr.number}</span></a>
+    <img class="avatar" src="${escapeHtml(getSafeUrl(pr.author_avatar))}" alt="" loading="lazy">
+    <div><a class="pr-title" href="${escapeHtml(getSafeUrl(pr.url))}" target="_blank" rel="noopener">${escapeHtml(pr.title)}<span class="num">#${escapeHtml(pr.number)}</span></a>
       <div class="pr-meta">${meta.join("")}</div></div>
     <div class="pr-side">${renderSize(pr) || "<span></span>"}${checks}${chip || "<span></span>"}</div></li>`;
 }
@@ -231,17 +239,17 @@ function renderActivityRow(item) {
   const e = item.event;
   const [icon, label] = EVENT_LABELS[e.type] || ["•", e.type];
   return `<li><span>${icon}</span>
-    <div><strong>${label}</strong>: ${escapeHtml(e.message)}
-      <a href="${escapeHtml(e.pr.url)}" target="_blank" rel="noopener">${escapeHtml(formatRepo(e.pr.repo))}#${e.pr.number} ${escapeHtml(e.pr.title)}</a></div>
+    <div><strong>${escapeHtml(label)}</strong>: ${escapeHtml(e.message)}
+      <a href="${escapeHtml(getSafeUrl(e.pr.url))}" target="_blank" rel="noopener">${escapeHtml(formatRepo(e.pr.repo))}#${escapeHtml(e.pr.number)} ${escapeHtml(e.pr.title)}</a></div>
     <span class="when" title="${new Date(e.at).toLocaleString()}">${formatRelativeTime(e.at)}</span></li>`;
 }
 
 function renderMiniRow(pr, kind) {
   const meta = kind === "mine"
-    ? `<span class="chip ${pr.status}">${STATUS_LABELS[pr.status] || pr.status}</span>`
+    ? `<span class="chip ${escapeHtml(pr.status)}">${escapeHtml(STATUS_LABELS[pr.status] || pr.status)}</span>`
     : `<span>${escapeHtml(pr.author)}</span><span>${formatRelativeTime(pr.created_at)}</span>`;
-  return `<li><a href="${escapeHtml(pr.url)}" target="_blank" rel="noopener" title="${escapeHtml(pr.title)}">${escapeHtml(pr.title)}</a>
-    <div class="pr-meta"><span>${escapeHtml(formatRepo(pr.repo))}#${pr.number}</span>${meta}</div></li>`;
+  return `<li><a href="${escapeHtml(getSafeUrl(pr.url))}" target="_blank" rel="noopener" title="${escapeHtml(pr.title)}">${escapeHtml(pr.title)}</a>
+    <div class="pr-meta"><span>${escapeHtml(formatRepo(pr.repo))}#${escapeHtml(pr.number)}</span>${meta}</div></li>`;
 }
 
 function renderMiniList(el, items, kind, emptyText) {
@@ -434,7 +442,7 @@ function renderQuota(s) {
 function renderHeader(s) {
   const avatar = findEl("#viewer-avatar");
   if (s.viewer) {
-    avatar.src = s.viewer.avatarUrl;
+    avatar.src = getSafeUrl(s.viewer.avatarUrl);
     avatar.hidden = false;
     findEl("#viewer-login").textContent = `@${s.viewer.login}`;
   }
@@ -467,7 +475,7 @@ function showBubble(text, url) {
   findInBuddy("#bubble-text").textContent = text;
   const link = findInBuddy("#bubble-link");
   link.hidden = !url;
-  if (url) link.href = url;
+  if (url) link.href = getSafeUrl(url);
 }
 
 function runBubbleQueue() {
@@ -521,7 +529,7 @@ function sendDesktopNotification(event) {
     body: `${event.pr.title}\n${event.message}`,
     tag: event.id,
   });
-  note.onclick = () => { window.open(event.pr.url, "_blank"); note.close(); };
+  note.onclick = () => { window.open(getSafeUrl(event.pr.url), "_blank"); note.close(); };
 }
 
 function announceEvents(events) {
