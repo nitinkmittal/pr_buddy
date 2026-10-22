@@ -237,6 +237,7 @@ if (!app.requestSingleInstanceLock()) {
     Menu.setApplicationMenu(Menu.buildFromTemplate([
       { label: "PR Buddy", submenu: [{ label: "Quit PR Buddy", accelerator: "CmdOrCtrl+Q", click: stopServerAndExit }] },
       { role: "editMenu" },
+      { label: "View", submenu: [{ role: "reload" }] },
       { role: "windowMenu" },
     ]));
     // The pages need no camera, mic, location etc.; only allow notifications.
