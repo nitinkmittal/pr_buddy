@@ -845,6 +845,27 @@ function listenToDeskApp() {
   });
 }
 
+// Only the visible parts of the desk bot catch the mouse; the rest is click-through.
+const SOLID_SELECTOR = ".bot-wrap, .bubble, .buddy-counts, .buddy-lists, .buddy-tools";
+
+function bindDeskClickThrough() {
+  if (!deskMode) return;
+  let solid = false;
+  const setSolid = value => {
+    if (value === solid) return;
+    solid = value;
+    postToNative({ type: "solid", value });
+  };
+  // With click-through on, the desk app still forwards mouse moves so we can tell where the pointer is.
+  document.addEventListener("mousemove", e => {
+    const card = document.body.dataset.level === "card" && e.target.closest(".buddy");
+    setSolid(Boolean(card || e.target.closest(SOLID_SELECTOR)) || deskDragging);
+  });
+  document.addEventListener("mouseleave", () => { if (!deskDragging) setSolid(false); });
+}
+
+let deskDragging = false;
+
 // The desk window has no title bar, so dragging the bot moves the window.
 function bindDeskDrag() {
   if (!deskMode) return;
@@ -858,6 +879,7 @@ function bindDeskDrag() {
     if (!start) return;
     if (!dragging && Math.hypot(e.screenX - start.x, e.screenY - start.y) > DRAG_THRESHOLD_PX) {
       dragging = true;
+      deskDragging = true;
       // Capture only once dragging, so ordinary clicks keep their real target.
       buddyEl.setPointerCapture(start.id);
       postToNative({ type: "drag-start" });
@@ -873,6 +895,7 @@ function bindDeskDrag() {
     }
     start = null;
     dragging = false;
+    deskDragging = false;
   });
   buddyEl.addEventListener("click", e => {
     if (!suppressClick) return;
@@ -893,6 +916,7 @@ function collapseFacetsOnSmallScreens() {
 applyMiniMode();
 applyTabFromUrl();
 bindDeskDrag();
+bindDeskClickThrough();
 listenToDeskApp();
 collapseFacetsOnSmallScreens();
 bindUi();

@@ -13,6 +13,7 @@ let win = null;
 let level = "icon";
 let side = "left"; // where the bubble/card opens relative to the bot
 let drag = null;
+let solid = false; // is the pointer over a visible part of the bot?
 
 const getPositionFile = () => path.join(app.getPath("userData"), "position.json");
 
@@ -112,6 +113,10 @@ function handleMessage(_event, message) {
     case "drag-end":
       drag = null;
       return saveIconPosition();
+    case "solid":
+      // Transparent areas pass clicks and scrolling through to the app underneath.
+      solid = Boolean(message.value);
+      return win.setIgnoreMouseEvents(!solid, { forward: true });
     default:
       return undefined;
   }
@@ -123,6 +128,8 @@ function createWindow() {
     ...restoreIconPosition(SIZES.icon),
     width,
     height,
+    // The bot never needs the keyboard, so it shouldn't take keyboard focus from the app you're in.
+    focusable: false,
     frame: false,
     transparent: true,
     // Without these macOS paints a white, rounded window behind the transparent page.
@@ -142,13 +149,17 @@ function createWindow() {
     },
   });
   win.setAlwaysOnTop(true, "floating");
+  win.setIgnoreMouseEvents(true, { forward: true });
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   win.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url);
     return { action: "deny" };
   });
   win.webContents.on("did-fail-load", (_e, _code, _desc, url) => { if (!url.startsWith("data:")) showOffline(); });
-  win.webContents.on("did-finish-load", () => win.webContents.send("buddy-side", side));
+  win.webContents.on("did-finish-load", () => {
+    win.webContents.send("buddy-side", side);
+    win.setIgnoreMouseEvents(true, { forward: true });
+  });
   win.webContents.on("context-menu", showMenu);
   loadBuddy();
 }
