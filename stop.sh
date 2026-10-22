@@ -1,3 +1,5 @@
 #!/usr/bin/env bash
-# Stop PR Buddy (state and settings stay in ./data).
-cd "$(dirname "$0")" && docker compose down
+# Stop PR Buddy: the desk bot and the Docker server (settings and state stay in ./data).
+cd "$(dirname "$0")"
+pkill -f "$PWD/desk/node_modules/electron" 2>/dev/null || true
+docker compose down

@@ -1,7 +1,17 @@
 #!/usr/bin/env bash
-# Start PR Buddy in Docker and open it in Chrome.
+# Start PR Buddy: the server in Docker, the floating desk bot on the Mac, and the dashboard in Chrome.
+# Flags: --no-open (skip the browser), --no-desk (skip the desk bot).
 set -euo pipefail
 cd "$(dirname "$0")"
+
+OPEN_BROWSER=1
+START_DESK=1
+for arg in "$@"; do
+  case "$arg" in
+    --no-open) OPEN_BROWSER=0 ;;
+    --no-desk) START_DESK=0 ;;
+  esac
+done
 
 [ -f .env ] || cp .env.example .env
 set -a; source .env; set +a
@@ -17,7 +27,7 @@ if [ -z "${GH_TOKEN:-}" ]; then
 fi
 export GH_TOKEN
 
-mkdir -p data
+mkdir -p data tmp
 docker compose up -d --build
 
 PORT="${PR_BUDDY_PORT:-8787}"
@@ -29,6 +39,20 @@ for _ in $(seq 1 30); do
 done
 echo " ready at ${URL}"
 
-if [ "${1:-}" != "--no-open" ]; then
+start_desk() {
+  if ! command -v npm >/dev/null; then
+    echo "Node.js not found, so the floating desk bot is skipped (install with: brew install node)."
+    return
+  fi
+  [ -f desk/node_modules/electron/path.txt ] || desk/install.sh
+  # Restart so the bot picks up the current port and code.
+  pkill -f "$PWD/desk/node_modules/electron" 2>/dev/null || true
+  # Electron rejects some Node flags (e.g. --use-system-ca), so don't pass NODE_OPTIONS through.
+  env -u NODE_OPTIONS PR_BUDDY_URL="$URL" nohup desk/node_modules/.bin/electron desk > tmp/desk.log 2>&1 &
+  echo "Desk bot started (logs: tmp/desk.log). Right-click it for options."
+}
+
+[ "$START_DESK" = 1 ] && start_desk
+if [ "$OPEN_BROWSER" = 1 ]; then
   open -a "Google Chrome" "$URL" 2>/dev/null || open "$URL"
 fi
