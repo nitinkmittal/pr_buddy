@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import settings as settings_store
@@ -85,8 +85,13 @@ async def get_settings():
 
 @app.put("/api/settings")
 async def update_settings(request: Request):
-    update = await request.json()
-    saved = settings_store.save_settings(update)
+    try:
+        update = await request.json()
+        saved = settings_store.save_settings(update)
+    except ValueError as exc:
+        # SettingsError and malformed JSON both land here; nothing is saved.
+        message = str(exc) if isinstance(exc, settings_store.SettingsError) else "Settings must be valid JSON."
+        return JSONResponse({"error": message}, status_code=422)
     if set(update) - settings_store.DISPLAY_ONLY_KEYS:
         poller.request_refresh()
     # Push display changes (e.g. theme) to every open view right away.

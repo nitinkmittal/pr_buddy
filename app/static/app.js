@@ -762,7 +762,11 @@ async function saveSettings() {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(readSettingsForm()),
   });
-  if (!resp.ok) { status.textContent = `Couldn't save settings (HTTP ${resp.status})`; return false; }
+  if (!resp.ok) {
+    const detail = await resp.json().catch(() => ({}));
+    status.textContent = detail.error || `Couldn't save settings (HTTP ${resp.status})`;
+    return false;
+  }
   settings = (await resp.json()).settings;
   status.textContent = "";
   renderAll();

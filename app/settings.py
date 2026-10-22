@@ -1,7 +1,10 @@
 import copy
 import json
+import logging
 import os
+import re
 from pathlib import Path
+from urllib.parse import urlparse
 
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
 SETTINGS_PATH = DATA_DIR / "settings.json"
@@ -39,29 +42,63 @@ DEFAULT_SETTINGS = {
 }
 
 MIN_POLL_SECONDS = 20
+MAX_POLL_SECONDS = 3600
+BOOL_KEYS = ("include_team_requests", "include_drafts", "desktop_notifications", "sound")
+TIME_PATTERN = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+log = logging.getLogger("pr-buddy")
+
+
+class SettingsError(ValueError):
+    """Settings input is the wrong shape; the message is safe to show the user."""
 
 
 def merge_settings(base: dict, override: dict) -> dict:
     """Deep-merge override into base, ignoring unknown keys."""
+    if not isinstance(override, dict):
+        raise SettingsError("Settings must be a JSON object.")
     result = copy.deepcopy(base)
-    for key, value in (override or {}).items():
+    for key, value in override.items():
         if key not in result:
             continue
-        if isinstance(result[key], dict) and isinstance(value, dict):
+        if isinstance(result[key], dict):
+            if not isinstance(value, dict):
+                raise SettingsError(f"{key} must be an object.")
             result[key] = merge_settings(result[key], value)
         else:
             result[key] = value
     return result
 
 
+def validate_graphql_url(url) -> str:
+    # GH_TOKEN is sent to this URL, so only allow HTTPS to a real host.
+    parsed = urlparse(url) if isinstance(url, str) else None
+    if not parsed or parsed.scheme != "https" or not parsed.hostname:
+        raise SettingsError("GitHub GraphQL endpoint must be an https:// URL.")
+    return url.strip()
+
+
 def validate_settings(settings: dict) -> dict:
-    settings["poll_interval_seconds"] = max(MIN_POLL_SECONDS, int(settings["poll_interval_seconds"]))
+    interval = settings["poll_interval_seconds"]
+    if isinstance(interval, bool) or not isinstance(interval, (int, float)):
+        raise SettingsError("Check interval must be a number of seconds.")
+    settings["poll_interval_seconds"] = min(MAX_POLL_SECONDS, max(MIN_POLL_SECONDS, int(interval)))
     for key in ("repo_include", "repo_exclude"):
-        settings[key] = [p.strip() for p in settings[key] if isinstance(p, str) and p.strip()]
+        patterns = settings[key]
+        if not isinstance(patterns, list) or not all(isinstance(p, str) for p in patterns):
+            raise SettingsError(f"{key} must be a list of repository patterns.")
+        settings[key] = [p.strip() for p in patterns if p.strip()]
+    for key in BOOL_KEYS:
+        if not isinstance(settings[key], bool):
+            raise SettingsError(f"{key} must be true or false.")
     if settings["theme"] not in THEMES:
         settings["theme"] = "system"
-    for key in ("include_team_requests", "include_drafts", "desktop_notifications", "sound"):
-        settings[key] = bool(settings[key])
+    settings["github_graphql_url"] = validate_graphql_url(settings["github_graphql_url"])
+    quiet = settings["quiet_hours"]
+    if not isinstance(quiet["enabled"], bool) or not all(isinstance(quiet[k], str) and TIME_PATTERN.match(quiet[k]) for k in ("start", "end")):
+        raise SettingsError("Quiet hours need an on/off flag and HH:MM start and end times.")
+    if not all(isinstance(v, bool) for v in settings["notify"].values()):
+        raise SettingsError("Alert choices must be true or false.")
     return settings
 
 
@@ -72,7 +109,12 @@ def load_settings() -> dict:
             stored = json.loads(SETTINGS_PATH.read_text())
         except json.JSONDecodeError:
             stored = {}
-    return validate_settings(merge_settings(DEFAULT_SETTINGS, stored))
+    try:
+        return validate_settings(merge_settings(DEFAULT_SETTINGS, stored))
+    except SettingsError as exc:
+        # A hand-edited or old settings file shouldn't take the app down.
+        log.warning("ignoring invalid settings file: %s", exc)
+        return validate_settings(copy.deepcopy(DEFAULT_SETTINGS))
 
 
 def save_settings(update: dict) -> dict:

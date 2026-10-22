@@ -31,3 +31,31 @@ def test_cross_site_change_is_rejected(client):
 
 def test_same_origin_change_is_allowed(client):
     assert client.post("/api/refresh", headers={"Origin": "http://localhost:8787"}).status_code == 200
+
+
+@pytest.mark.parametrize("payload", [
+    {"github_graphql_url": "http://attacker.example/graphql"},
+    {"github_graphql_url": "file:///etc/passwd"},
+    {"notify": "yes"},
+    {"repo_include": "my-org/*"},
+    {"poll_interval_seconds": "soon"},
+    {"sound": "true"},
+    {"quiet_hours": {"start": "25:99"}},
+    ["not", "an", "object"],
+])
+def test_invalid_settings_are_rejected_and_not_saved(client, payload):
+    before = client.get("/api/settings").json()["settings"]
+    resp = client.put("/api/settings", json=payload)
+    assert resp.status_code == 422 and resp.json()["error"]
+    assert client.get("/api/settings").json()["settings"] == before
+
+
+def test_valid_settings_are_saved(client):
+    resp = client.put("/api/settings", json={"github_graphql_url": "https://ghe.example.com/api/graphql", "poll_interval_seconds": 90})
+    assert resp.status_code == 200
+    saved = client.get("/api/settings").json()["settings"]
+    assert saved["github_graphql_url"] == "https://ghe.example.com/api/graphql" and saved["poll_interval_seconds"] == 90
+
+
+def test_malformed_json_is_rejected(client):
+    assert client.put("/api/settings", content="{not json", headers={"content-type": "application/json"}).status_code == 422
