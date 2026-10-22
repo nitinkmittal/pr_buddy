@@ -125,6 +125,9 @@ function createWindow() {
     height,
     frame: false,
     transparent: true,
+    // Without these macOS paints a white, rounded window behind the transparent page.
+    backgroundColor: "#00000000",
+    roundedCorners: false,
     hasShadow: false,
     resizable: false,
     fullscreenable: false,
