@@ -204,6 +204,8 @@ function createWindow() {
   lockToServer(win.webContents);
   win.webContents.on("did-fail-load", (_e, _code, _desc, url) => { if (!url.startsWith("data:")) showOffline(); });
   win.webContents.on("did-finish-load", () => {
+    // A freshly loaded page always starts as the icon, so the window must match.
+    if (level !== "icon") resizeWindow("icon");
     win.webContents.send("buddy-side", side);
     win.setIgnoreMouseEvents(true, { forward: true });
   });
