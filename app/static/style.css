@@ -214,6 +214,7 @@ select { cursor: pointer; }
 .buddy-top { display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .bot-wrap { position: relative; width: 120px; }
 .bot { width: 120px; height: 124px; display: block; overflow: visible; }
+/* Red: PRs waiting on your review. Accent (left): your PRs that need you. */
 .bot-badge {
   position: absolute; top: 18px; right: 2px; min-width: 24px; height: 24px; padding: 0 6px;
   border-radius: 999px; background: var(--bad); color: #fff; font-weight: 700; font-size: 13px;
@@ -250,6 +251,8 @@ body.pip { overflow: hidden; }
 body.pip .buddy-top { flex-direction: row; align-items: center; }
 body.pip .bot-wrap, body.pip .bot { width: 84px; height: 88px; flex: none; }
 body.pip .bot-badge { top: 10px; right: -4px; }
+.bot-badge.mine { right: auto; left: 2px; background: var(--accent); color: var(--accent-text); }
+body.pip .bot-badge.mine { right: auto; left: -4px; }
 body.pip .bubble { text-align: left; }
 body.pip .bubble::before { top: 50%; left: -7px; translate: 0 -50%; border: 7px solid transparent; border-left: 0; border-right-color: var(--surface-2); }
 body.pip .buddy-lists { display: block; overflow-y: auto; flex: 1; min-height: 0; scrollbar-width: thin; }
@@ -265,7 +268,8 @@ body.pip[data-level="icon"] .bubble { display: none; }
 body.pip[data-level="icon"] .bot-wrap { width: min(80vw, 72vh); }
 body.pip[data-level="icon"] .bot { width: 100%; height: auto; }
 body.pip[data-level="icon"] .bot-badge { top: 10%; right: -2%; }
-/* Desk mode: transparent native window; only the bot (and its bubble/card) is visible */
+body.pip[data-level="icon"] .bot-badge.mine { right: auto; left: -2%; }
+/* Desk mode: transparent native window; only the bot (and its update bubble) is visible */
 html:has(body.desk), body.desk { background: transparent !important; }
 body.desk .buddy { background: transparent; user-select: none; -webkit-user-select: none; }
 body.desk[data-level="icon"] .buddy,
@@ -281,10 +285,6 @@ body.desk[data-level="peek"] .bubble {
   box-shadow: 0 6px 20px rgba(0, 0, 0, .25); margin-left: 6px;
 }
 body.desk[data-level="peek"] .bubble::before { border-right-color: var(--surface); }
-body.desk[data-level="card"] .buddy {
-  background: var(--surface); border: 1px solid var(--border); border-radius: 18px;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, .35); height: calc(100vh - 20px); margin: 10px;
-}
 /* Bubble/card opens towards the screen centre; bot stays on the edge it was dragged to */
 body.desk[data-side="left"] .buddy-top { flex-direction: row-reverse; }
 body.desk[data-side="left"][data-level="peek"] .bubble { margin: 0 6px 0 0; }

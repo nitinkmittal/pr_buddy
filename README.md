@@ -36,7 +36,7 @@ Behind a corporate proxy like Zscaler, the root certificate is picked up from yo
 | To… | Do this |
 | --- | --- |
 | **Open** | Spotlight or Launchpad → **PR Buddy**, or drag it to your Dock. It starts Docker Desktop if needed, then the bot and the dashboard. No terminal involved. |
-| **Use** | Click the bot to expand it, click again for the dashboard. Right-click for options. |
+| **Use** | Click the bot (or one of its badges) for the dashboard. Right-click for options. |
 | **Quit** | Right-click the bot → **Quit PR Buddy**, or **⌘Q** in the dashboard. This stops everything, including the server. |
 | **Start at login** | `./setup.sh --login` (or `--no-login` to turn it off). At login only the bot appears. |
 | **Update** | `git pull`, then open PR Buddy again. It rebuilds what changed. |
@@ -52,11 +52,15 @@ bot and opens the dashboard in your browser instead.
 The bot sits on your screen with no window around it, above every app and on every Space. Drag it wherever you like and
 it remembers the spot.
 
-| Level | What you see | Click it to… |
-| --- | --- | --- |
-| **Icon** | Just the bot: its face shows the mood, the red badge counts reviews waiting. On a new update it chirps, posts a macOS notification and pops a speech bubble out beside itself for a few seconds. | open the card |
-| **Card** | The bigger bot: speech bubble, counts, and short lists of PRs to review and your PRs. **Shrink** goes back to the icon. | open the full dashboard (the bot shrinks back to the icon) |
-| **Dashboard** | The full web page in your browser. | |
+It's a small bot with two badges:
+
+- **Red (top right):** PRs waiting on your review. Click the badge to open the dashboard on *To review*.
+- **Accent (top left):** your PRs that need you (approved and ready, changes requested, failing checks or conflicts).
+  Click it to open *My PRs*.
+
+Clicking the bot itself opens the dashboard on the tab you last used. Its face shows the overall mood. When something
+changes it chirps, posts a macOS notification and pops a speech bubble out beside itself for a few seconds; the bubble's
+*Open PR* link goes straight to that PR.
 
 Right-click the bot for *Open dashboard*, *Check GitHub now*, *Show card* and *Quit*.
 

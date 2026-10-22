@@ -547,6 +547,9 @@ function renderBuddy(s) {
   const mood = resolveMood(s);
   buddyEl.dataset.mood = mood;
   findEl(".mouth", buddyEl).setAttribute("d", MOUTHS[mood]);
+  const mineBadge = findInBuddy("#bot-badge-mine");
+  mineBadge.hidden = !countAttention(s);
+  mineBadge.textContent = countAttention(s);
   const badge = findInBuddy("#bot-badge");
   badge.hidden = !s.to_review.length;
   badge.textContent = s.to_review.length;
@@ -558,7 +561,7 @@ function renderBuddy(s) {
   renderMiniList(findInBuddy("#mini-mine"), sortedMine.slice(0, 8), "mine", "No open PRs");
   if (!bubbleTimer) showBubble(buildIdleMessage(s));
   const iconHint = checkFloating() && floatLevel === "icon";
-  buddyEl.title = iconHint ? `${buildIdleMessage(s)}\nClick to expand` : "";
+  buddyEl.title = iconHint ? `${buildIdleMessage(s)}\n${deskMode ? "Click to open the dashboard" : "Click to expand"}` : "";
   findInBuddy(".bot-wrap").title = checkFloating() && floatLevel === "card" ? "Open the full dashboard" : "";
 }
 
@@ -716,9 +719,9 @@ function setFloatLevel(level) {
   if (state) renderBuddy(state);
 }
 
-function openDashboard() {
-  // Bring the dashboard tab forward and tuck the floating bot back into its icon.
-  if (deskMode) postToNative({ type: "open", url: `${location.origin}/?tab=${ui.tab}` });
+// Bring the dashboard forward (optionally on a given tab) and tuck the floating bot back into its icon.
+function openDashboard(tab) {
+  if (deskMode) postToNative({ type: "open", url: tab ? `${location.origin}/?tab=${tab}` : `${location.origin}/` });
   window.focus();
   if (miniMode) window.opener?.focus();
   setFloatLevel("icon");
@@ -726,6 +729,16 @@ function openDashboard() {
 
 function handleFloatingClick(e) {
   if (!checkFloating()) return;
+  if (deskMode) {
+    // The desk bot has no card: a click goes straight to the dashboard (the bubble's "Open PR" link still works).
+    // Each badge opens its own tab; the bot itself keeps whatever tab the dashboard was on.
+    if (e.target.closest("a")) return;
+    e.preventDefault();
+    if (e.target.closest("#bot-badge")) openDashboard("review");
+    else if (e.target.closest("#bot-badge-mine")) openDashboard("mine");
+    else openDashboard();
+    return;
+  }
   if (floatLevel === "icon" || floatLevel === "peek") {
     // In peek, the bubble's own "Open PR" link still works.
     if (floatLevel === "peek" && e.target.closest("a")) return;
@@ -999,7 +1012,7 @@ function bindUi() {
   document.querySelectorAll("[data-tab]").forEach(btn => btn.addEventListener("click", () => selectTab(btn.dataset.tab)));
   document.querySelectorAll("[data-jump]").forEach(btn => btn.addEventListener("click", () => {
     selectTab(btn.dataset.jump);
-    if (checkFloating()) openDashboard();
+    if (checkFloating()) openDashboard(btn.dataset.jump);
     else findEl(".workspace").scrollIntoView({ behavior: "smooth" });
   }));
   bindFilterControls();
@@ -1023,7 +1036,7 @@ function listenToDeskApp() {
 }
 
 // Only the visible parts of the desk bot catch the mouse; the rest is click-through.
-const SOLID_SELECTOR = ".bot-wrap, .bubble, .buddy-counts, .buddy-lists, .buddy-tools";
+const SOLID_SELECTOR = ".bot-wrap, .bubble";
 
 function bindDeskClickThrough() {
   if (!deskMode) return;
@@ -1035,8 +1048,7 @@ function bindDeskClickThrough() {
   };
   // With click-through on, the desk app still forwards mouse moves so we can tell where the pointer is.
   document.addEventListener("mousemove", e => {
-    const card = document.body.dataset.level === "card" && e.target.closest(".buddy");
-    setSolid(Boolean(card || e.target.closest(SOLID_SELECTOR)) || deskDragging);
+    setSolid(Boolean(e.target.closest(SOLID_SELECTOR)) || deskDragging);
   });
   document.addEventListener("mouseleave", () => { if (!deskDragging) setSolid(false); });
 }

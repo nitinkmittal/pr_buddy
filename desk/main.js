@@ -8,7 +8,7 @@ const { checkSameOrigin, checkWebUrl, parseUrl } = require("./urls");
 const SERVER = process.env.PR_BUDDY_URL || "http://localhost:8787";
 const SERVER_ORIGIN = new URL(SERVER).origin;
 const DASHBOARD_TABS = new Set(["review", "reviewed", "mine", "activity"]);
-const SIZES = { icon: [112, 124], peek: [400, 124], card: [360, 600] };
+const SIZES = { icon: [112, 124], peek: [400, 124] };
 const RETRY_MS = 5000;
 const CHIRP = "/System/Library/Sounds/Tink.aiff";
 const DASHBOARD_SIZE = { width: 1500, height: 950 };
@@ -18,7 +18,7 @@ const STOP_TIMEOUT_MS = 20000;
 let win = null;
 let dashboard = null;
 let level = "icon";
-let side = "left"; // where the bubble/card opens relative to the bot
+let side = "left"; // which side of the bot the update bubble opens on
 let drag = null;
 let stopping = false;
 
@@ -149,7 +149,6 @@ function showMenu() {
   Menu.buildFromTemplate([
     { label: "Open dashboard", click: () => openDashboard() },
     { label: "Check GitHub now", click: checkNow },
-    { label: level === "card" ? "Shrink to icon" : "Show card", click: () => win.webContents.send("buddy-level", level === "card" ? "icon" : "card") },
     { type: "separator" },
     { label: "Quit PR Buddy", click: stopServerAndExit },
   ]).popup({ window: win });
