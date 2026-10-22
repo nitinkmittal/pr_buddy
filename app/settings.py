@@ -102,6 +102,14 @@ def validate_settings(settings: dict) -> dict:
     return settings
 
 
+def write_json_atomic(path: Path, data) -> None:
+    """Write via a temp file + rename so a crash mid-write never leaves a half-written file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(data, indent=2))
+    os.replace(tmp, path)
+
+
 def load_settings() -> dict:
     stored = {}
     if SETTINGS_PATH.exists():
@@ -119,6 +127,5 @@ def load_settings() -> dict:
 
 def save_settings(update: dict) -> dict:
     settings = validate_settings(merge_settings(load_settings(), update))
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    SETTINGS_PATH.write_text(json.dumps(settings, indent=2))
+    write_json_atomic(SETTINGS_PATH, settings)
     return settings

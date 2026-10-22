@@ -58,9 +58,8 @@ class Poller:
         self.has_baseline = bool(self.last_poll)
 
     def save_state(self):
-        settings_store.DATA_DIR.mkdir(parents=True, exist_ok=True)
         payload = {"snapshot": self.snapshot, "events": self.events, "last_poll": self.last_poll}
-        STATE_PATH.write_text(json.dumps(payload))
+        settings_store.write_json_atomic(STATE_PATH, payload)
 
     def build_public_state(self) -> dict:
         mine = [{**pr, "status": resolve_pr_status(pr)} for pr in self.snapshot["mine"]]

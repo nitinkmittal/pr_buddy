@@ -62,3 +62,12 @@ def test_parse_pull_request_flags_bots():
 def test_settings_theme_falls_back_to_system():
     assert validate_settings(merge_settings(DEFAULT_SETTINGS, {"theme": "neon"}))["theme"] == "system"
     assert validate_settings(merge_settings(DEFAULT_SETTINGS, {"theme": "ember"}))["theme"] == "ember"
+
+
+def test_write_json_atomic_replaces_file_and_leaves_no_temp(tmp_path):
+    from app.settings import write_json_atomic
+    target = tmp_path / "nested" / "settings.json"
+    write_json_atomic(target, {"a": 1})
+    write_json_atomic(target, {"a": 2})
+    assert target.read_text().count('"a": 2') == 1
+    assert [f.name for f in target.parent.iterdir()] == ["settings.json"]
