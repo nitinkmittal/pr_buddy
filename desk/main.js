@@ -18,7 +18,6 @@ let dashboard = null;
 let level = "icon";
 let side = "left"; // where the bubble/card opens relative to the bot
 let drag = null;
-let solid = false; // is the pointer over a visible part of the bot?
 
 const getPositionFile = () => path.join(app.getPath("userData"), "position.json");
 
@@ -164,8 +163,7 @@ function handleMessage(event, message) {
       return saveIconPosition();
     case "solid":
       // Transparent areas pass clicks and scrolling through to the app underneath.
-      solid = Boolean(message.value);
-      return win.setIgnoreMouseEvents(!solid, { forward: true });
+      return win.setIgnoreMouseEvents(!message.value, { forward: true });
     default:
       return undefined;
   }

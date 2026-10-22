@@ -30,7 +30,7 @@ select, input, textarea {
 select { cursor: pointer; }
 
 .chip { font-size: 11.5px; font-weight: 600; padding: 2px 9px; border-radius: 999px; white-space: nowrap; background: var(--surface-2); color: var(--muted); }
-.chip.ok, .chip.approved { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
+.chip.approved { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
 .chip.bad, .chip.changes_requested, .chip.conflict, .chip.checks_failing { background: color-mix(in srgb, var(--bad) 15%, transparent); color: var(--bad); }
 .chip.warn, .chip.waiting_review { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
 

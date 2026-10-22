@@ -10,10 +10,10 @@ from . import settings as settings_store
 from .github import GitHubClient, GitHubError, PartialResultsError
 from .tracker import (
     build_closed_events,
-    carry_missing_prs,
-    carry_unknown_mergeable,
     build_mine_events,
     build_review_list_events,
+    carry_missing_prs,
+    carry_unknown_mergeable,
     list_removed_prs,
     resolve_pr_status,
 )
