@@ -38,7 +38,11 @@ it remembers the spot.
 | **Card** | The bigger bot: speech bubble, counts, and short lists of PRs to review and your PRs. **Shrink** goes back to the icon. | open the full dashboard (the bot shrinks back to the icon) |
 | **Dashboard** | The full web page in your browser. | |
 
-Right-click the bot for *Open dashboard*, *Check GitHub now*, *Show card* and *Quit*. The bubble and card always open
+Right-click the bot for *Open dashboard*, *Check GitHub now*, *Show card* and *Quit*.
+
+Opening the dashboard brings your existing PR Buddy tab in Chrome to the front (on the tab you came from) instead of
+opening a new one. The first time, macOS asks to let **Electron** control **Google Chrome**: allow it. You can change
+this later in *System Settings → Privacy & Security → Automation*. If it's not allowed, a new tab opens instead. The bubble and card always open
 towards the middle of the screen, so the bot stays put.
 
 The desk bot is a tiny [Electron](https://www.electronjs.org/) shell in `desk/` that shows the same live page from the Docker
@@ -80,7 +84,8 @@ These filters only change what you see. To stop alerts from a repo, use *Setting
 ## Themes
 
 Click **◐ Theme** to choose *Match system* or one of six palettes:
-dark *Night shift*, *Deep sea*, *Ember*; light *Daylight*, *Meadow*, *Lilac*. The bot and the floating window follow the theme.
+dark *Night shift*, *Deep sea*, *Ember*; light *Daylight*, *Meadow*, *Lilac*. The theme is saved on the server, so the dashboard,
+the floating window and the desk bot always match and change together.
 
 ## Settings
 
