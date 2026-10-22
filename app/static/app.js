@@ -259,7 +259,7 @@ function connectStream() {
 async function openFloatingBuddy() {
   if (pipWindow) { pipWindow.focus(); return; }
   if (!("documentPictureInPicture" in window)) {
-    alert("The always-on-top window needs Chrome or Edge 116+ (Document Picture-in-Picture). Open http://localhost:8765 in Chrome.");
+    alert("The always-on-top window needs Chrome or Edge 116+ (Document Picture-in-Picture). Open http://localhost:8787 in Chrome.");
     return;
   }
   pipWindow = await documentPictureInPicture.requestWindow({ width: 340, height: 540 });

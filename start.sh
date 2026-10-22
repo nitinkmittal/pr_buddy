@@ -20,7 +20,7 @@ export GH_TOKEN
 mkdir -p data
 docker compose up -d --build
 
-PORT="${PR_BUDDY_PORT:-8765}"
+PORT="${PR_BUDDY_PORT:-8787}"
 URL="http://localhost:${PORT}"
 printf "Waiting for PR Buddy"
 for _ in $(seq 1 30); do
