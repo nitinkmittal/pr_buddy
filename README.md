@@ -87,6 +87,17 @@ so you don't get everything twice. Because it's an unsigned local build, macOS m
 The speech bubble cycles through new updates (each links to its PR), then returns to a summary.
 The tab title shows the review count too, e.g. `(3) PR Buddy`.
 
+## Reading a row
+
+Each PR shows its status in four columns, so you rarely need to open it:
+
+| Column | Shows |
+| --- | --- |
+| **Reviews** | The verdict (*Approved*, *Changes requested*, *Awaiting review*, *Commented*, *No reviewers*) and an avatar per reviewer, ringed green / red / blue by their review, dimmed if they haven't reviewed yet. Below it, the names of who reviewed (✓ approved, ✕ changes, ” commented) and who it's still waiting on, including *you*. |
+| **Checks** | CI result with counts: *6 passed*, *2 failing*, *3 running*, or *No checks*. Hover for the full breakdown. |
+| **State** | *Draft*, *Conflicts*, *Ready to merge* (approved, checks passing, no conflicts) or *Open*, with its age once it's over two days old (amber, then red after two weeks). |
+| **Size** | Lines added and removed. Hover for the number of files. |
+
 ## Finding PRs
 
 The page has three tabs: **To review**, **My PRs** and **Activity** (a log of every update).

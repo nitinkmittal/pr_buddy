@@ -213,27 +213,123 @@ function renderSize(pr) {
   return `<span class="size" title="${files} changed"><span class="add">+${escapeHtml(pr.additions)}</span> <span class="del">−${escapeHtml(pr.deletions)}</span></span>`;
 }
 
+const REVIEW_VERBS = { APPROVED: "approved", CHANGES_REQUESTED: "requested changes", COMMENTED: "commented", PENDING: "hasn't reviewed yet" };
+// Most decisive reviews first, so the avatars that matter are never hidden behind "+N".
+const REVIEW_ORDER = ["CHANGES_REQUESTED", "APPROVED", "COMMENTED", "PENDING"];
+const MAX_REVIEWER_AVATARS = 4;
+
+// Each summary is [tone, icon, label, tooltip]; tone drives the colour.
+function summarizeReviews(pr) {
+  const reviewers = pr.reviewers || [];
+  const count = st => reviewers.filter(r => r.state === st).length;
+  const approvals = count("APPROVED");
+  const viewer = state?.viewer?.login;
+  const tip = sortReviewers(reviewers).map(r => {
+    const who = r.is_team ? `${r.login} team` : (r.login === viewer ? "You" : r.login);
+    return `${who} ${REVIEW_VERBS[r.state]}`;
+  }).join("\n") || "Nobody has been asked to review";
+  if (pr.review_decision === "CHANGES_REQUESTED" || count("CHANGES_REQUESTED")) return ["bad", "✕", "Changes requested", tip];
+  if (pr.review_decision === "APPROVED") return ["ok", "✓", approvals > 1 ? `${approvals} approvals` : "Approved", tip];
+  // Branch protection wants more approvals than it has.
+  if (approvals && pr.review_decision === "REVIEW_REQUIRED") return ["warn", "✓", approvals > 1 ? `${approvals} approvals` : "1 approval", `${tip}\nMore approvals required`];
+  if (approvals) return ["ok", "✓", "Approved", tip];
+  if (count("PENDING")) return ["warn", "◷", "Awaiting review", tip];
+  if (count("COMMENTED")) return ["info", "”", "Commented", tip];
+  return ["muted", "–", "No reviewers", tip];
+}
+
+function summarizeChecks(pr) {
+  const c = pr.check_counts;
+  if (c) {
+    const parts = [["passed", c.passed], ["skipped", c.skipped], ["failing", c.failed], ["running", c.running]];
+    const tip = parts.filter(([, n]) => n).map(([word, n]) => `${n} ${word}`).join(", ") || "No checks reported";
+    if (c.failed) return ["bad", "✕", `${c.failed} failing`, tip];
+    if (c.running) return ["warn", "◷", `${c.running} running`, tip];
+    if (c.passed) return ["ok", "✓", `${c.passed} passed`, tip];
+    if (c.skipped) return ["muted", "✓", "Skipped", tip];
+  }
+  // Older saved data only has the overall rollup.
+  if (pr.checks === "FAILURE" || pr.checks === "ERROR") return ["bad", "✕", "Failing", "Checks failing"];
+  if (pr.checks === "PENDING" || pr.checks === "EXPECTED") return ["warn", "◷", "Running", "Checks running"];
+  if (pr.checks === "SUCCESS") return ["ok", "✓", "Passed", "All checks passed"];
+  return ["muted", "–", "No checks", "This PR has no CI checks"];
+}
+
+function summarizeState(pr, reviews, checks) {
+  const opened = `Opened ${new Date(pr.created_at).toLocaleDateString()}`;
+  if (pr.is_draft) return ["muted", "✎", "Draft", opened];
+  if (pr.mergeable === "CONFLICTING") return ["bad", "!", "Conflicts", "Has merge conflicts with the base branch"];
+  if (reviews[0] === "ok" && checks[0] !== "bad" && checks[0] !== "warn" && pr.mergeable === "MERGEABLE") {
+    return ["ok", "✓", "Ready to merge", "Approved, checks passing, no conflicts"];
+  }
+  const age = Math.floor(getAgeDays(pr.created_at));
+  return [age > 14 ? "bad" : age > 2 ? "warn" : "muted", "●", age > 2 ? `Open ${age}d` : "Open", opened];
+}
+
+function sortReviewers(reviewers) {
+  return [...reviewers].sort((a, b) => REVIEW_ORDER.indexOf(a.state) - REVIEW_ORDER.indexOf(b.state));
+}
+
+function renderStatus([tone, icon, label, tip]) {
+  return `<span class="st st-${tone}" title="${escapeHtml(tip)}"><i aria-hidden="true">${icon}</i>${escapeHtml(label)}</span>`;
+}
+
+function renderReviewerAvatars(pr) {
+  const reviewers = sortReviewers(pr.reviewers || []);
+  if (!reviewers.length) return "";
+  const shown = reviewers.slice(0, MAX_REVIEWER_AVATARS).map(r => {
+    const cls = `rv rv-${escapeHtml(r.state)}`;
+    return r.is_team
+      ? `<span class="${cls} rv-team">${escapeHtml(r.login.slice(0, 1).toUpperCase())}</span>`
+      : `<img class="${cls}" src="${escapeHtml(getSafeUrl(r.avatar))}" alt="" loading="lazy">`;
+  });
+  const more = reviewers.length - MAX_REVIEWER_AVATARS;
+  if (more > 0) shown.push(`<span class="rv rv-more">+${more}</span>`);
+  return `<span class="rv-stack" aria-hidden="true">${shown.join("")}</span>`;
+}
+
+const REVIEW_ICONS = { APPROVED: "✓", CHANGES_REQUESTED: "✕", COMMENTED: "”" };
+const REVIEW_TONES = { APPROVED: "ok", CHANGES_REQUESTED: "bad", COMMENTED: "info" };
+
+// Names of people who've reviewed (with their verdict), then who it's still waiting on.
+function renderReviewerNames(pr) {
+  const viewer = state?.viewer?.login;
+  const nameOf = r => (r.is_team ? `${r.login} team` : r.login === viewer ? "you" : r.login);
+  const reviewers = sortReviewers(pr.reviewers || []);
+  const done = reviewers.filter(r => r.state !== "PENDING");
+  const waiting = reviewers.filter(r => r.state === "PENDING");
+  const parts = done.map(r => `<span class="st-${REVIEW_TONES[r.state]}">${REVIEW_ICONS[r.state]} ${escapeHtml(nameOf(r))}</span>`);
+  if (waiting.length) {
+    parts.push(done.length
+      ? `<span class="st-muted">+${waiting.length} waiting</span>`
+      : `<span class="st-muted">waiting on ${escapeHtml(waiting.map(nameOf).join(", "))}</span>`);
+  }
+  return parts.length ? `<span class="rv-names">${parts.join(", ")}</span>` : "";
+}
+
 function renderPrRow(pr, kind) {
-  const checks = `<span class="ci ${escapeHtml(pr.checks || "")}" title="Checks: ${escapeHtml((pr.checks || "none").toLowerCase())}"></span>`;
   const bot = pr.is_bot ? `<span class="bot-tag">bot</span>` : "";
   const meta = [`<span class="repo-tag" title="${escapeHtml(pr.repo)}">${escapeHtml(formatRepo(pr.repo))}</span>`];
-  let chip = "";
-  if (kind === "mine") {
-    if (pr.pending_reviewers.length) meta.push(`<span>Waiting on ${escapeHtml(pr.pending_reviewers.join(", "))}</span>`);
-    meta.push(`<span>💬 ${escapeHtml(pr.comments)}</span>`, `<span>Updated ${formatRelativeTime(pr.updated_at)}</span>`);
-    chip = `<span class="chip ${escapeHtml(pr.status)}">${escapeHtml(STATUS_LABELS[pr.status] || pr.status)}</span>`;
-  } else {
-    meta.push(`<span>${escapeHtml(pr.author)}${bot}</span>`, `<span>Updated ${formatRelativeTime(pr.updated_at)}</span>`);
-    const age = getAgeDays(pr.created_at);
-    if (pr.is_draft) chip = `<span class="chip">Draft</span>`;
-    else if (age > 2) chip = `<span class="chip ${age > 14 ? "bad" : "warn"}" title="Opened ${new Date(pr.created_at).toLocaleDateString()}">Open ${Math.floor(age)}d</span>`;
-  }
+  if (kind === "mine") meta.push(`<span>💬 ${escapeHtml(pr.comments)}</span>`);
+  else meta.push(`<span>${escapeHtml(pr.author)}${bot}</span>`);
+  meta.push(`<span>Updated ${formatRelativeTime(pr.updated_at)}</span>`);
+  const reviews = summarizeReviews(pr);
+  const checks = summarizeChecks(pr);
   return `<li class="pr-row">
     <img class="avatar" src="${escapeHtml(getSafeUrl(pr.author_avatar))}" alt="" loading="lazy">
     <div><a class="pr-title" href="${escapeHtml(getSafeUrl(pr.url))}" target="_blank" rel="noopener">${escapeHtml(pr.title)}<span class="num">#${escapeHtml(pr.number)}</span></a>
       <div class="pr-meta">${meta.join("")}</div></div>
-    <div class="pr-side">${renderSize(pr) || "<span></span>"}${checks}${chip || "<span></span>"}</div></li>`;
+    <div class="pr-status">
+      <span class="cell cell-reviews" title="${escapeHtml(reviews[3])}">
+        <span class="cell-line">${renderStatus(reviews)}${renderReviewerAvatars(pr)}</span>${renderReviewerNames(pr)}</span>
+      <span class="cell">${renderStatus(checks)}</span>
+      <span class="cell">${renderStatus(summarizeState(pr, reviews, checks))}</span>
+      <span class="cell">${renderSize(pr)}</span>
+    </div></li>`;
 }
+
+const PR_LIST_HEADER = `<li class="pr-head" aria-hidden="true"><span></span><span></span>
+  <span class="pr-status"><span>Reviews</span><span>Checks</span><span>State</span><span>Size</span></span></li>`;
 
 function renderActivityRow(item) {
   const e = item.event;
@@ -382,8 +478,9 @@ function renderWorkspace() {
   prList.hidden = tab === "activity";
   activityList.hidden = tab !== "activity";
   const target = tab === "activity" ? activityList : prList;
+  const header = tab === "activity" ? "" : PR_LIST_HEADER;
   target.innerHTML = matches.length
-    ? matches.map(item => (tab === "activity" ? renderActivityRow(item) : renderPrRow(item, tab))).join("")
+    ? header + matches.map(item => (tab === "activity" ? renderActivityRow(item) : renderPrRow(item, tab))).join("")
     : renderEmptyState(all.length);
 }
 
