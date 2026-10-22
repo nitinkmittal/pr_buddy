@@ -223,6 +223,31 @@ body.pip[data-level="icon"] .bubble { display: none; }
 body.pip[data-level="icon"] .bot-wrap { width: min(80vw, 72vh); }
 body.pip[data-level="icon"] .bot { width: 100%; height: auto; }
 body.pip[data-level="icon"] .bot-badge { top: 10%; right: -2%; }
+/* Desk mode: transparent native window; only the bot (and its bubble/card) is visible */
+html:has(body.desk), body.desk { background: transparent !important; }
+body.desk .buddy { background: transparent; }
+body.desk[data-level="icon"] .buddy,
+body.desk[data-level="peek"] .buddy { padding: 4px 6px; justify-content: center; }
+body.desk[data-level="icon"] .bot-wrap { width: 100px; }
+body.desk .bot { filter: drop-shadow(0 4px 8px rgba(0, 0, 0, .35)); }
+body.desk[data-level="peek"] .buddy { gap: 0; cursor: pointer; }
+body.desk[data-level="peek"] .buddy > :not(.buddy-top) { display: none; }
+body.desk[data-level="peek"] .buddy-top { flex-direction: row; align-items: center; height: 100%; }
+body.desk[data-level="peek"] .bot-wrap, body.desk[data-level="peek"] .bot { width: 100px; height: auto; flex: none; }
+body.desk[data-level="peek"] .bubble {
+  display: block; background: var(--surface); color: var(--text); border: 1px solid var(--border);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .25); margin-left: 6px;
+}
+body.desk[data-level="peek"] .bubble::before { border-right-color: var(--surface); }
+body.desk[data-level="card"] .buddy {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 18px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .35); height: calc(100vh - 20px); margin: 10px;
+}
+/* Bubble/card opens towards the screen centre; bot stays on the edge it was dragged to */
+body.desk[data-side="left"] .buddy-top { flex-direction: row-reverse; }
+body.desk[data-side="left"][data-level="peek"] .bubble { margin: 0 6px 0 0; }
+body.desk[data-side="left"] .bubble::before { left: auto; right: -7px; border: 7px solid transparent; border-right: 0; border-left-color: var(--surface-2); }
+body.desk[data-side="left"][data-level="peek"] .bubble::before { border-left-color: var(--surface); }
 body.mini .topbar, body.mini .banner, body.mini .workspace, body.mini .facets { display: none !important; }
 body.mini .layout { display: block; padding: 0; }
 body.mini .sidebar { position: static; max-height: none; }

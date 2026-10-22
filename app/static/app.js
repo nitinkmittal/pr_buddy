@@ -57,6 +57,9 @@ let pipWindow = null;
 let audioCtx = null;
 let floatLevel = "icon";
 const miniMode = new URLSearchParams(location.search).has("mini");
+// Desk mode: rendered inside the native PR Buddy.app window, which owns size, alerts and sound.
+const deskMode = new URLSearchParams(location.search).has("desk");
+const nativeBridge = window.webkit?.messageHandlers?.buddy;
 let ui = loadUiState();
 
 const findEl = (sel, root = document) => root.querySelector(sel);
@@ -466,11 +469,16 @@ function runBubbleQueue() {
   if (!next) {
     bubbleTimer = null;
     if (state) showBubble(buildIdleMessage(state));
+    if (floatLevel === "peek") setFloatLevel("icon");
     return;
   }
   const [icon] = EVENT_LABELS[next.type] || ["•"];
   showBubble(`${icon} ${next.message}: “${next.pr.title}”`, next.pr.url);
   bubbleTimer = setTimeout(runBubbleQueue, BUBBLE_MS);
+}
+
+function postToNative(message) {
+  try { nativeBridge?.postMessage(message); } catch { /* not running inside the desk app */ }
 }
 
 function bounceBot() {
@@ -497,8 +505,12 @@ function playChirp() {
 }
 
 function sendDesktopNotification(event) {
-  if (!("Notification" in window) || Notification.permission !== "granted") return;
   const [icon, label] = EVENT_LABELS[event.type] || ["", event.type];
+  if (deskMode) {
+    postToNative({ type: "notify", title: `${icon} ${label}: ${event.pr.repo}#${event.pr.number}`, body: `${event.pr.title}\n${event.message}`, url: event.pr.url, id: event.id });
+    return;
+  }
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
   const note = new Notification(`${icon} ${label}: ${event.pr.repo}#${event.pr.number}`, {
     body: `${event.pr.title}\n${event.message}`,
     tag: event.id,
@@ -512,15 +524,19 @@ function announceEvents(events) {
   if (HAPPY_EVENTS.has(latest.type)) moodOverride = { mood: "happy", until: Date.now() + 10000 };
   else if (WORRY_EVENTS.has(latest.type)) moodOverride = { mood: "worried", until: Date.now() + 10000 };
   bubbleQueue.push(...events);
+  // The desk icon peeks out a speech bubble while there are updates to show.
+  if (deskMode && floatLevel === "icon") setFloatLevel("peek");
   if (!bubbleTimer) runBubbleQueue();
   bounceBot();
   if (checkQuietHours()) return;
-  if (settings?.sound) playChirp();
+  // When the desktop bot is running it handles alerts, so browser tabs stay quiet.
+  if (!deskMode && state?.desk_connected) return;
+  if (settings?.sound) deskMode ? postToNative({ type: "chirp" }) : playChirp();
   if (settings?.desktop_notifications) events.slice(0, 5).forEach(sendDesktopNotification);
 }
 
 function connectStream() {
-  const source = new EventSource("/api/stream");
+  const source = new EventSource(deskMode ? "/api/stream?client=desk" : "/api/stream");
   source.onmessage = msg => {
     const data = JSON.parse(msg.data);
     if (data.type === "state") { state = data.state; renderAll(); }
@@ -532,11 +548,17 @@ function connectStream() {
 /* Floating window: icon -> card -> dashboard */
 
 function checkFloating() {
-  return Boolean(pipWindow) || miniMode;
+  return Boolean(pipWindow) || miniMode || deskMode;
 }
 
 function setFloatLevel(level) {
   floatLevel = level;
+  if (deskMode) {
+    document.body.dataset.level = level;
+    postToNative({ type: "level", level });
+    if (state) renderBuddy(state);
+    return;
+  }
   const win = pipWindow || (miniMode ? window : null);
   if (!win) return;
   win.document.body.dataset.level = level;
@@ -547,6 +569,7 @@ function setFloatLevel(level) {
 
 function openDashboard() {
   // Bring the dashboard tab forward and tuck the floating bot back into its icon.
+  if (deskMode) postToNative({ type: "open", url: `${location.origin}/?tab=${ui.tab}` });
   window.focus();
   if (miniMode) window.opener?.focus();
   setFloatLevel("icon");
@@ -554,7 +577,13 @@ function openDashboard() {
 
 function handleFloatingClick(e) {
   if (!checkFloating()) return;
-  if (floatLevel === "icon") { e.preventDefault(); setFloatLevel("card"); return; }
+  if (floatLevel === "icon" || floatLevel === "peek") {
+    // In peek, the bubble's own "Open PR" link still works.
+    if (floatLevel === "peek" && e.target.closest("a")) return;
+    e.preventDefault();
+    setFloatLevel("card");
+    return;
+  }
   const action = e.target.closest("[data-float]")?.dataset.float;
   if (action === "icon") setFloatLevel("icon");
   else if (action === "dashboard" || e.target.closest(".bot-wrap")) openDashboard();
@@ -801,9 +830,27 @@ function bindUi() {
 }
 
 function applyMiniMode() {
-  if (!miniMode) return;
+  if (!miniMode && !deskMode) return;
   document.body.classList.add("pip", "mini");
+  if (deskMode) document.body.classList.add("desk");
   document.body.dataset.level = floatLevel;
+}
+
+// Called by the desk app: which side of the bot has room for the bubble/card.
+window.setDeskSide = side => { document.body.dataset.side = side; };
+
+// Called by the desk app: the native window swallows mouse events and replays clicks here.
+window.handleNativeClick = (x, y) => {
+  const el = document.elementFromPoint(x, y);
+  if (!el) return;
+  const control = el.closest("a, button, input, label");
+  if (control) control.click();
+  else el.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+};
+
+function applyTabFromUrl() {
+  const tab = new URLSearchParams(location.search).get("tab");
+  if (["review", "mine", "activity"].includes(tab)) { ui.tab = tab; saveUiState(); }
 }
 
 function collapseFacetsOnSmallScreens() {
@@ -811,6 +858,7 @@ function collapseFacetsOnSmallScreens() {
 }
 
 applyMiniMode();
+applyTabFromUrl();
 collapseFacetsOnSmallScreens();
 bindUi();
 updateNotifyButton();
