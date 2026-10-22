@@ -7,9 +7,10 @@ from datetime import datetime, timezone
 import httpx
 
 from . import settings as settings_store
-from .github import GitHubClient, GitHubError
+from .github import GitHubClient, GitHubError, PartialResultsError
 from .tracker import (
     build_closed_events,
+    carry_missing_prs,
     carry_unknown_mergeable,
     build_mine_events,
     build_review_list_events,
@@ -101,12 +102,15 @@ class Poller:
         # Diff only against a comparable baseline: same user and same filters, else just reset.
         same_viewer = self.snapshot["viewer"] and self.snapshot["viewer"]["login"] == viewer
         if self.has_baseline and same_viewer and self.snapshot.get("scope") == fresh["scope"]:
-            new_events += build_review_list_events(self.snapshot["to_review"], fresh["to_review"])
-            new_events += build_mine_events(self.snapshot["mine"], fresh["mine"], viewer)
+            fresh["to_review"] = carry_missing_prs(self.snapshot["to_review"], fresh["to_review"])
             removed = list_removed_prs(self.snapshot["mine"], fresh["mine"])
             if removed:
                 states = await client.fetch_pr_states([pr["id"] for pr in removed])
+                # Still open means search just missed it; keep it instead of reporting a change.
+                fresh["mine"] += [pr for pr in removed if states.get(pr["id"]) == "OPEN"]
                 new_events += build_closed_events(removed, states)
+            new_events += build_review_list_events(self.snapshot["to_review"], fresh["to_review"])
+            new_events += build_mine_events(self.snapshot["mine"], fresh["mine"], viewer)
         notify = settings["notify"]
         new_events = [e for e in new_events if notify.get(e["type"], True)]
         self.snapshot = fresh
@@ -137,6 +141,9 @@ class Poller:
                     self.save_state()
                     if new_events:
                         self.broadcast({"type": "events", "events": new_events})
+                except PartialResultsError as exc:
+                    # Transient GitHub search glitch: keep the last good snapshot, don't alarm the user.
+                    log.warning("skipped poll: %s", exc)
                 except (GitHubError, httpx.HTTPError, KeyError, ValueError) as exc:
                     log.warning("poll failed: %s", exc)
                     self.error = str(exc) or exc.__class__.__name__

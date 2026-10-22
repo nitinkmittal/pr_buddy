@@ -95,6 +95,17 @@ def carry_unknown_mergeable(prev: list[dict], curr: list[dict]) -> list[dict]:
     return curr
 
 
+def carry_missing_prs(prev: list[dict], curr: list[dict], grace: int = 1) -> list[dict]:
+    """Keep PRs that vanished for up to `grace` polls; GitHub search sometimes drops results."""
+    seen = {pr["id"] for pr in curr}
+    carried = [
+        {**pr, "missing_polls": pr.get("missing_polls", 0) + 1}
+        for pr in prev
+        if pr["id"] not in seen and pr.get("missing_polls", 0) < grace
+    ]
+    return curr + carried
+
+
 def resolve_pr_status(pr: dict) -> str:
     """Single headline status for one of the viewer's PRs."""
     if pr["is_draft"]:

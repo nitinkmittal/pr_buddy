@@ -6,14 +6,14 @@ from tests.test_tracker import build_pr
 
 
 class FakeClient:
-    def __init__(self, to_review):
-        self.to_review = to_review
+    def __init__(self, to_review, mine=(), states=None):
+        self.to_review, self.mine, self.states = to_review, list(mine), states or {}
 
     async def fetch_dashboard(self, settings):
-        return {"viewer": {"login": "me"}, "rate_limit": None, "to_review": self.to_review, "mine": []}
+        return {"viewer": {"login": "me"}, "rate_limit": None, "to_review": list(self.to_review), "mine": list(self.mine)}
 
     async def fetch_pr_states(self, ids):
-        return {}
+        return {i: self.states[i] for i in ids if i in self.states}
 
 
 def run_poll(poller, client, settings):
@@ -28,3 +28,14 @@ def test_filter_change_resets_baseline_instead_of_alerting(tmp_path, monkeypatch
     assert [e["type"] for e in run_poll(poller, FakeClient([build_pr("A"), build_pr("B")]), settings)] == ["review_requested"]
     widened = merge_settings(settings, {"repo_exclude": ["x/y"]})
     assert run_poll(poller, FakeClient([build_pr("A"), build_pr("B"), build_pr("C")]), widened) == []
+
+
+def test_open_pr_missing_from_search_is_kept(tmp_path, monkeypatch):
+    monkeypatch.setattr(poller_module, "STATE_PATH", tmp_path / "state.json")
+    poller = poller_module.Poller()
+    settings = merge_settings(DEFAULT_SETTINGS, {})
+    run_poll(poller, FakeClient([], mine=[build_pr("M1"), build_pr("M2")]), settings)
+    events = run_poll(poller, FakeClient([], mine=[build_pr("M1")], states={"M2": "OPEN"}), settings)
+    assert events == [] and {p["id"] for p in poller.snapshot["mine"]} == {"M1", "M2"}
+    events = run_poll(poller, FakeClient([], mine=[build_pr("M1")], states={"M2": "MERGED"}), settings)
+    assert [e["type"] for e in events] == ["pr_merged"]

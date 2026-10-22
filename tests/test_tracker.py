@@ -2,6 +2,7 @@ from app.tracker import (
     build_closed_events,
     build_mine_events,
     build_review_list_events,
+    carry_missing_prs,
     carry_unknown_mergeable,
     list_removed_prs,
     resolve_pr_status,
@@ -86,3 +87,18 @@ def test_unknown_mergeable_keeps_previous_value():
     curr = carry_unknown_mergeable(prev, [build_pr(mergeable="UNKNOWN")])
     assert curr[0]["mergeable"] == "CONFLICTING"
     assert build_mine_events(prev, curr, "me") == []
+
+
+def test_missing_pr_is_kept_for_one_poll_then_dropped():
+    first = carry_missing_prs([build_pr("A"), build_pr("B")], [build_pr("A")])
+    assert [p["id"] for p in first] == ["A", "B"] and first[1]["missing_polls"] == 1
+    assert build_review_list_events([build_pr("A"), build_pr("B")], first) == []
+    second = carry_missing_prs(first, [build_pr("A")])
+    assert [p["id"] for p in second] == ["A"]
+    assert [e["type"] for e in build_review_list_events(first, second)] == ["review_request_cleared"]
+
+
+def test_returning_pr_resets_missing_count():
+    first = carry_missing_prs([build_pr("A")], [])
+    back = carry_missing_prs(first, [build_pr("A")])
+    assert back == [build_pr("A")]
