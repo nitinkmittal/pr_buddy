@@ -1,4 +1,4 @@
-from app.github import build_search_queries, check_repo_allowed, parse_pull_request
+from app.github import build_reviewers, build_search_queries, check_repo_allowed, count_checks, parse_pull_request
 from app.settings import DEFAULT_SETTINGS, merge_settings, validate_settings
 
 
@@ -71,3 +71,29 @@ def test_write_json_atomic_replaces_file_and_leaves_no_temp(tmp_path):
     write_json_atomic(target, {"a": 2})
     assert target.read_text().count('"a": 2') == 1
     assert [f.name for f in target.parent.iterdir()] == ["settings.json"]
+
+
+def test_count_checks_groups_states_from_runs_and_statuses():
+    rollup = {"state": "FAILURE", "contexts": {
+        "checkRunCountsByState": [{"state": "SUCCESS", "count": 5}, {"state": "SKIPPED", "count": 2}, {"state": "TIMED_OUT", "count": 1}, {"state": "IN_PROGRESS", "count": 1}],
+        "statusContextCountsByState": [{"state": "ERROR", "count": 1}, {"state": "PENDING", "count": 2}],
+    }}
+    assert count_checks(rollup) == {"passed": 5, "skipped": 2, "failed": 2, "running": 3}
+    assert count_checks(None) is None and count_checks({"state": "SUCCESS"}) is None
+
+
+def test_build_reviewers_merges_reviews_and_requests():
+    reviews = [
+        {"author": {"login": "alice", "avatarUrl": "a"}, "state": "APPROVED"},
+        {"author": {"login": "bob", "avatarUrl": "b"}, "state": "CHANGES_REQUESTED"},
+        {"author": {"login": "dan", "avatarUrl": "d"}, "state": "DISMISSED"},
+    ]
+    requests = [
+        {"requestedReviewer": {"__typename": "User", "login": "bob", "avatarUrl": "b"}},
+        {"requestedReviewer": {"__typename": "Team", "slug": "core"}},
+    ]
+    by_login = {r["login"]: r for r in build_reviewers(reviews, requests)}
+    assert by_login["alice"]["state"] == "APPROVED"
+    assert by_login["bob"]["state"] == "PENDING"  # re-requested after requesting changes
+    assert by_login["core"] == {"login": "core", "avatar": None, "state": "PENDING", "is_team": True}
+    assert "dan" not in by_login

@@ -13,11 +13,13 @@ PR_FIELDS = """
   reviewDecision
   mergeable
   totalCommentsCount
-  commits(last: 1) { nodes { commit { oid statusCheckRollup { state } } } }
+  commits(last: 1) { nodes { commit { oid statusCheckRollup { state contexts(first: 1) {
+    checkRunCountsByState { state count } statusContextCountsByState { state count }
+  } } } } }
   reviewRequests(first: 20) {
-    nodes { requestedReviewer { __typename ... on User { login } ... on Team { slug } } }
+    nodes { requestedReviewer { __typename ... on User { login avatarUrl } ... on Team { slug } } }
   }
-  latestReviews(first: 20) { nodes { author { login } state submittedAt } }
+  latestReviews(first: 20) { nodes { author { login avatarUrl } state submittedAt } }
 """
 
 # Search returns IDs only: heavy fields make GitHub search silently drop results.
@@ -62,6 +64,44 @@ def build_search_queries(settings: dict) -> tuple[str, str]:
     return f"{base} {review_filter}{draft_filter}", f"{base} author:@me"
 
 
+# GitHub check-run and commit-status states, grouped the way the dashboard shows them.
+CHECK_GROUPS = {
+    "passed": {"SUCCESS"},
+    "skipped": {"SKIPPED", "NEUTRAL"},
+    "failed": {"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE"},
+    "running": {"PENDING", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED", "EXPECTED"},
+}
+REVIEW_STATES = {"APPROVED", "CHANGES_REQUESTED", "COMMENTED"}
+
+
+def count_checks(rollup: dict) -> dict | None:
+    contexts = rollup.get("contexts") if rollup else None
+    if not contexts:
+        return None
+    counts = {group: 0 for group in CHECK_GROUPS}
+    for item in (contexts.get("checkRunCountsByState") or []) + (contexts.get("statusContextCountsByState") or []):
+        for group, states in CHECK_GROUPS.items():
+            if item["state"] in states:
+                counts[group] += item["count"]
+    return counts
+
+
+def build_reviewers(review_nodes: list[dict], request_nodes: list[dict]) -> list[dict]:
+    """One entry per reviewer with their current state; a pending (re-)request wins over an older review."""
+    reviewers: dict[str, dict] = {}
+    for review in review_nodes:
+        author = review.get("author") or {}
+        if author.get("login") and review.get("state") in REVIEW_STATES:
+            reviewers[author["login"]] = {"login": author["login"], "avatar": author.get("avatarUrl"), "state": review["state"], "is_team": False}
+    for request in request_nodes:
+        reviewer = request.get("requestedReviewer") or {}
+        if reviewer.get("login"):
+            reviewers[reviewer["login"]] = {"login": reviewer["login"], "avatar": reviewer.get("avatarUrl"), "state": "PENDING", "is_team": False}
+        elif reviewer.get("slug"):
+            reviewers[f"team:{reviewer['slug']}"] = {"login": reviewer["slug"], "avatar": None, "state": "PENDING", "is_team": True}
+    return list(reviewers.values())
+
+
 def parse_pull_request(node: dict) -> dict:
     commit = (node.get("commits") or {}).get("nodes") or [{}]
     commit = commit[-1].get("commit") or {}
@@ -77,6 +117,8 @@ def parse_pull_request(node: dict) -> dict:
         for r in (node.get("latestReviews") or {}).get("nodes") or []
     ]
     author = node.get("author") or {}
+    review_nodes = (node.get("latestReviews") or {}).get("nodes") or []
+    request_nodes = (node.get("reviewRequests") or {}).get("nodes") or []
     return {
         "id": node["id"],
         "number": node["number"],
@@ -97,6 +139,8 @@ def parse_pull_request(node: dict) -> dict:
         "comments": node.get("totalCommentsCount") or 0,
         "head_sha": commit.get("oid"),
         "checks": rollup.get("state"),
+        "check_counts": count_checks(rollup),
+        "reviewers": build_reviewers(review_nodes, request_nodes),
         "pending_reviewers": reviewers,
         "reviews": reviews,
     }
