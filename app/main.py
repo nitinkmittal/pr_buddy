@@ -80,8 +80,13 @@ async def clear_events():
 
 
 @app.get("/api/stream")
-async def stream_updates(request: Request):
+async def stream_updates(request: Request, client: str = "browser"):
     queue = poller.add_subscriber()
+    is_desk = client == "desk"
+    if is_desk:
+        # Tell browser tabs the desktop bot is handling alerts.
+        poller.desk_clients += 1
+        poller.broadcast({"type": "state", "state": poller.build_public_state()})
 
     async def generate_messages():
         try:
@@ -94,5 +99,8 @@ async def stream_updates(request: Request):
                     yield ": keepalive\n\n"
         finally:
             poller.remove_subscriber(queue)
+            if is_desk:
+                poller.desk_clients -= 1
+                poller.broadcast({"type": "state", "state": poller.build_public_state()})
 
     return StreamingResponse(generate_messages(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})

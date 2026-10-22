@@ -35,6 +35,7 @@ def get_token() -> str:
 class Poller:
     def __init__(self):
         self.subscribers: set[asyncio.Queue] = set()
+        self.desk_clients = 0
         self.wake = asyncio.Event()
         self.snapshot = {"viewer": None, "to_review": [], "mine": [], "rate_limit": None}
         self.events: list[dict] = []
@@ -73,6 +74,7 @@ class Poller:
             "error": self.error,
             "token_configured": bool(get_token()),
             "polling": self.polling,
+            "desk_connected": self.desk_clients > 0,
         }
 
     def add_subscriber(self) -> asyncio.Queue:
