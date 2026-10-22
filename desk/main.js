@@ -14,12 +14,16 @@ const CHIRP = "/System/Library/Sounds/Tink.aiff";
 const DASHBOARD_SIZE = { width: 1500, height: 950 };
 const REPO_ROOT = path.join(__dirname, "..");
 const STOP_TIMEOUT_MS = 20000;
+const BOT_SYNC_DELAY_MS = 150;
+// Safety net in case macOS changes window state without telling us.
+const BOT_CHECK_INTERVAL_MS = 5000;
 
 let win = null;
 let dashboard = null;
 let level = "icon";
 let side = "left"; // which side of the bot the update bubble opens on
 let drag = null;
+let botSyncTimer = null;
 let stopping = false;
 
 const getPositionFile = () => path.join(app.getPath("userData"), "position.json");
@@ -111,31 +115,41 @@ function openDashboard(requested = SERVER) {
     });
     lockToServer(dashboard.webContents);
     dashboard.once("ready-to-show", () => dashboard.show());
-    // The bot and the dashboard take turns: the bot hides while the dashboard is up, and comes back
-    // however the dashboard goes away (minimize button, ⌘M, close, ⌘W, or the sidebar bot).
-    dashboard.on("show", hideBot);
-    dashboard.on("restore", hideBot);
-    dashboard.on("minimize", showBot);
-    dashboard.on("hide", showBot);
-    dashboard.on("closed", () => { dashboard = null; app.dock?.hide(); showBot(); });
+    // Events are only a trigger: macOS sends spurious ones, so the bot's visibility is recomputed from real state.
+    for (const event of ["show", "hide", "minimize", "restore", "focus", "blur"]) dashboard.on(event, scheduleBotSync);
+    dashboard.on("closed", () => { dashboard = null; scheduleBotSync(); });
     dashboard.loadURL(url);
   }
-  // Show in the Dock and app switcher only while the dashboard is open.
-  app.dock?.show();
-  app.dock?.setIcon(path.join(__dirname, "icon.png"));
   if (dashboard.isMinimized()) dashboard.restore();
   dashboard.show();
   app.focus({ steal: true });
   dashboard.focus();
 }
 
-function hideBot() {
-  win?.hide();
+// The bot and the dashboard take turns: the bot hides only while the dashboard is in front and focused.
+// Minimizing, closing, clicking into another app or clicking the sidebar bot all bring it back.
+function syncBotVisibility() {
+  if (!win || win.isDestroyed()) return;
+  const dashboardInFront = Boolean(dashboard && dashboard.isVisible() && !dashboard.isMinimized() && dashboard.isFocused());
+  if (dashboardInFront && win.isVisible()) {
+    win.hide();
+  } else if (!dashboardInFront && !win.isVisible()) {
+    // showInactive: coming back mustn't steal focus from whatever the user switched to.
+    win.showInactive();
+    keepBotFloating();
+  }
 }
 
-function showBot() {
-  // showInactive: coming back mustn't steal focus from whatever the user switched to.
-  if (win && !win.isVisible()) win.showInactive();
+function scheduleBotSync() {
+  // Focus moves in several steps (blur, then focus elsewhere); settle before deciding.
+  clearTimeout(botSyncTimer);
+  botSyncTimer = setTimeout(syncBotVisibility, BOT_SYNC_DELAY_MS);
+}
+
+function keepBotFloating() {
+  win.setAlwaysOnTop(true, "floating");
+  // skipTransformProcessType: the default briefly hides every window (and is what made the bot vanish).
+  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
 }
 
 function minimizeDashboard() {
@@ -231,9 +245,9 @@ function createWindow() {
       autoplayPolicy: "no-user-gesture-required",
     },
   });
-  win.setAlwaysOnTop(true, "floating");
   win.setIgnoreMouseEvents(true, { forward: true });
-  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  keepBotFloating();
+  setInterval(syncBotVisibility, BOT_CHECK_INTERVAL_MS);
   lockToServer(win.webContents);
   win.webContents.on("did-fail-load", (_e, _code, _desc, url) => { if (!url.startsWith("data:")) showOffline(); });
   win.webContents.on("did-finish-load", () => {

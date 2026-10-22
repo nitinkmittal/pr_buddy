@@ -65,8 +65,9 @@ changes it chirps, posts a macOS notification and pops a speech bubble out besid
 Right-click the bot for *Open dashboard*, *Check GitHub now* and *Quit*. The bubble always opens towards the middle of
 the screen, so the bot stays put.
 
-The desk bot shows the dashboard in **its own window**, and the two take turns: while the dashboard is up the floating bot
-hides, and it comes back when you minimize (⌘M) or close (⌘W) the dashboard, or click the bot in the dashboard's sidebar.
+The desk bot shows the dashboard in **its own window**, and the two take turns: while you're using the dashboard the floating
+bot hides, and it comes back as soon as you minimize (⌘M) or close (⌘W) the dashboard, click into another app, or click
+the bot in the dashboard's sidebar. PR Buddy has no Dock icon; the bot is its icon.
 Alerts keep coming while the bot is hidden. Opening the dashboard again brings the same window back, so you never pile up
 duplicate tabs. PR links in it open in your browser. `./start.sh` opens this window
 (with `--no-desk`, it opens the dashboard in Chrome instead).
