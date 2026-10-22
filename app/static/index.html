@@ -5,20 +5,26 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>PR Buddy</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🤖</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Figtree:wght@400;500;600;700&display=swap">
   <link rel="stylesheet" href="/static/themes.css">
   <link rel="stylesheet" href="/static/style.css">
   <script>try { const t = localStorage.getItem("pr-buddy-theme"); if (t && t !== "system") document.documentElement.dataset.theme = t; } catch {}</script>
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">
-      <h1>PR Buddy</h1>
-      <span id="poll-status" class="muted">connecting…</span>
+    <h1 class="wordmark">PR Buddy</h1>
+    <div class="who">
+      <img id="viewer-avatar" alt="" hidden>
+      <span id="viewer-login"></span>
+      <span id="poll-status" class="muted">Connecting…</span>
+      <span id="quota-warning" class="chip warn" hidden></span>
     </div>
     <nav class="actions">
       <button id="btn-float" class="primary" title="Float the bot above all apps (Chrome / Edge)">⧉ Float bot</button>
-      <button id="btn-notify" title="Enable macOS notifications">🔔 Enable alerts</button>
-      <button id="btn-refresh" title="Poll GitHub now">↻ Refresh</button>
+      <button id="btn-notify" title="Turn on macOS notifications">🔔 Turn on alerts</button>
+      <button id="btn-refresh" title="Check GitHub now">↻ Check now</button>
       <div class="theme-menu">
         <button id="btn-theme" aria-haspopup="true" aria-expanded="false" title="Change theme">◐ Theme</button>
         <div id="theme-pop" class="theme-pop" role="menu" hidden></div>
@@ -27,113 +33,172 @@
     </nav>
   </header>
 
-  <div id="error-banner" class="banner" hidden></div>
+  <div id="error-banner" class="banner" role="alert" hidden></div>
 
   <main class="layout">
-    <section class="hero" id="buddy-home">
-      <!-- #buddy moves into the floating Picture-in-Picture window and back -->
-      <div id="buddy" class="buddy" data-mood="chill">
-        <div class="buddy-top">
-          <div class="bot-wrap">
-            <svg class="bot" viewBox="0 0 120 124" aria-hidden="true">
-              <line class="antenna" x1="60" y1="24" x2="60" y2="10"/>
-              <circle class="antenna-tip" cx="60" cy="9" r="6"/>
-              <rect class="ear" x="8" y="48" width="12" height="22" rx="6"/>
-              <rect class="ear" x="100" y="48" width="12" height="22" rx="6"/>
-              <rect class="head" x="16" y="22" width="88" height="74" rx="32"/>
-              <rect class="face" x="27" y="34" width="66" height="48" rx="22"/>
-              <g class="brows">
-                <path d="M38 47 L52 43"/><path d="M82 47 L68 43"/>
-              </g>
-              <g class="eyes">
-                <ellipse class="eye" cx="46" cy="56" rx="6" ry="7.5"/>
-                <ellipse class="eye" cx="74" cy="56" rx="6" ry="7.5"/>
-              </g>
-              <g class="x-eyes">
-                <path d="M40 50 L52 62 M52 50 L40 62"/><path d="M68 50 L80 62 M80 50 L68 62"/>
-              </g>
-              <circle class="cheek" cx="36" cy="68" r="4"/>
-              <circle class="cheek" cx="84" cy="68" r="4"/>
-              <path class="mouth" d="M50 70 Q60 77 70 70"/>
-              <rect class="body" x="40" y="98" width="40" height="18" rx="9"/>
-            </svg>
-            <span id="bot-badge" class="bot-badge" hidden>0</span>
+    <aside class="sidebar">
+      <section class="hero" id="buddy-home">
+        <!-- #buddy moves into the floating Picture-in-Picture window and back -->
+        <div id="buddy" class="buddy" data-mood="chill">
+          <div class="buddy-top">
+            <div class="bot-wrap">
+              <svg class="bot" viewBox="0 0 120 124" aria-hidden="true">
+                <line class="antenna" x1="60" y1="24" x2="60" y2="10"/>
+                <circle class="antenna-tip" cx="60" cy="9" r="6"/>
+                <rect class="ear" x="8" y="48" width="12" height="22" rx="6"/>
+                <rect class="ear" x="100" y="48" width="12" height="22" rx="6"/>
+                <rect class="head" x="16" y="22" width="88" height="74" rx="32"/>
+                <rect class="face" x="27" y="34" width="66" height="48" rx="22"/>
+                <g class="brows">
+                  <path d="M38 47 L52 43"/><path d="M82 47 L68 43"/>
+                </g>
+                <g class="eyes">
+                  <ellipse class="eye" cx="46" cy="56" rx="6" ry="7.5"/>
+                  <ellipse class="eye" cx="74" cy="56" rx="6" ry="7.5"/>
+                </g>
+                <g class="x-eyes">
+                  <path d="M40 50 L52 62 M52 50 L40 62"/><path d="M68 50 L80 62 M80 50 L68 62"/>
+                </g>
+                <circle class="cheek" cx="36" cy="68" r="4"/>
+                <circle class="cheek" cx="84" cy="68" r="4"/>
+                <path class="mouth" d="M50 70 Q60 77 70 70"/>
+                <rect class="body" x="40" y="98" width="40" height="18" rx="9"/>
+              </svg>
+              <span id="bot-badge" class="bot-badge" hidden>0</span>
+            </div>
+            <div class="bubble" id="bubble">
+              <p id="bubble-text">Warming up…</p>
+              <a id="bubble-link" target="_blank" rel="noopener" hidden>Open PR</a>
+            </div>
           </div>
-          <div class="bubble" id="bubble">
-            <p id="bubble-text">Warming up…</p>
-            <a id="bubble-link" target="_blank" rel="noopener" hidden>open PR →</a>
+          <div class="buddy-counts">
+            <button class="count-pill review" data-jump="review"><b id="count-review">0</b>to review</button>
+            <button class="count-pill mine" data-jump="mine"><b id="count-attention">0</b>of <span id="count-mine">0</span> yours need you</button>
+          </div>
+          <div class="buddy-lists">
+            <h3>Needs your review</h3>
+            <ul id="mini-review" class="mini-list"></ul>
+            <h3>Your PRs</h3>
+            <ul id="mini-mine" class="mini-list"></ul>
           </div>
         </div>
-        <div class="buddy-counts">
-          <button class="count-pill review" data-jump="review"><b id="count-review">0</b> to review</button>
-          <button class="count-pill mine" data-jump="mine"><b id="count-attention">0</b> of <span id="count-mine">0</span> yours need you</button>
-        </div>
-        <div class="buddy-lists">
-          <h3>Needs your review</h3>
-          <ul id="mini-review" class="mini-list"></ul>
-          <h3>Your PRs</h3>
-          <ul id="mini-mine" class="mini-list"></ul>
-        </div>
+      </section>
+
+      <section class="facets" aria-label="Filter by repository and author">
+        <details class="facet" open>
+          <summary>Repositories <button class="link" data-clear-facet="repos" hidden>Clear</button></summary>
+          <ul id="facet-repos" class="facet-list"></ul>
+        </details>
+        <details class="facet" open>
+          <summary>Authors <button class="link" data-clear-facet="authors" hidden>Clear</button></summary>
+          <ul id="facet-authors" class="facet-list"></ul>
+        </details>
+      </section>
+    </aside>
+
+    <section class="workspace">
+      <div class="tabs" role="tablist">
+        <button role="tab" data-tab="review" aria-selected="true">To review <span class="count" id="tab-count-review">0</span></button>
+        <button role="tab" data-tab="mine" aria-selected="false">My PRs <span class="count" id="tab-count-mine">0</span></button>
+        <button role="tab" data-tab="activity" aria-selected="false">Activity <span class="count" id="tab-count-activity">0</span></button>
       </div>
-    </section>
 
-    <section class="panel" id="review">
-      <header><h2>Needs your review</h2><span class="count" id="review-count">0</span></header>
-      <ul id="review-list" class="pr-list"></ul>
-    </section>
+      <div class="filterbar">
+        <label class="search">
+          <span class="sr-only">Search</span>
+          <input type="search" id="f-search" placeholder="Search title, repo, author or #number" autocomplete="off">
+        </label>
+        <div class="filter-group" id="f-date-group">
+          <select id="f-date-field" aria-label="Date field">
+            <option value="updated_at">Updated</option>
+            <option value="created_at">Opened</option>
+          </select>
+          <select id="f-date-range" aria-label="Date range">
+            <option value="any">any time</option>
+            <option value="1">in the last 24 hours</option>
+            <option value="7">in the last 7 days</option>
+            <option value="30">in the last 30 days</option>
+            <option value="older7">more than 7 days ago</option>
+            <option value="custom">between dates…</option>
+          </select>
+          <span id="f-custom" class="filter-group" hidden>
+            <input type="date" id="f-from" aria-label="From date">
+            <span class="muted">to</span>
+            <input type="date" id="f-to" aria-label="To date">
+          </span>
+        </div>
+        <select id="f-status" aria-label="Status">
+          <option value="all">Any status</option>
+          <option value="needs_me">Needs me</option>
+          <option value="waiting_review">Awaiting review</option>
+          <option value="approved">Ready to merge</option>
+          <option value="trouble">Failing, conflict or changes requested</option>
+          <option value="draft">Draft</option>
+        </select>
+        <label class="toggle"><input type="checkbox" id="f-hide-bots"> Hide bots</label>
+        <select id="f-sort" aria-label="Sort">
+          <option value="updated_desc">Recently updated</option>
+          <option value="created_asc">Waiting longest</option>
+          <option value="created_desc">Newest</option>
+          <option value="size_asc">Smallest first</option>
+          <option value="repo">Repository</option>
+        </select>
+      </div>
 
-    <section class="panel" id="mine">
-      <header><h2>Your open PRs</h2><span class="count" id="mine-count">0</span></header>
-      <ul id="mine-list" class="pr-list"></ul>
-    </section>
+      <div class="result-bar">
+        <span id="result-count" class="muted"></span>
+        <div id="active-filters" class="active-filters"></div>
+        <button id="btn-clear-filters" class="link" hidden>Clear filters</button>
+        <button id="btn-clear" class="link" hidden>Clear activity</button>
+      </div>
 
-    <section class="panel" id="activity">
-      <header><h2>Activity</h2><button id="btn-clear" class="link">clear</button></header>
-      <ul id="activity-list" class="activity-list"></ul>
+      <ul id="pr-list" class="pr-list"></ul>
+      <ul id="activity-list" class="activity-list" hidden></ul>
     </section>
   </main>
 
   <dialog id="settings-dialog">
     <form id="settings-form" method="dialog">
-      <header class="dialog-head"><h2>Settings</h2><button value="cancel" class="link" formnovalidate>✕</button></header>
+      <header class="dialog-head"><h2>Settings</h2><button value="cancel" class="link" formnovalidate aria-label="Close">✕</button></header>
 
       <fieldset>
-        <legend>Polling</legend>
-        <label>Check GitHub every <input type="number" name="poll_interval_seconds" min="20" step="10" required> seconds</label>
+        <legend>Checking GitHub</legend>
+        <label>Check every <span><input type="number" name="poll_interval_seconds" min="20" step="10" required> seconds</span></label>
         <label class="check"><input type="checkbox" name="include_team_requests"> Include review requests sent to my teams</label>
         <label class="check"><input type="checkbox" name="include_drafts"> Include draft PRs in my review queue</label>
+        <p class="hint" id="quota-detail"></p>
       </fieldset>
 
       <fieldset>
-        <legend>Repositories</legend>
-        <p class="hint">One pattern per line, e.g. <code>my-org/*</code> or <code>owner/repo</code>. Empty include list = all repos.</p>
+        <legend>Repositories to watch</legend>
+        <p class="hint">These apply to alerts and the bot's counts. One pattern per line, like <code>my-org/*</code> or <code>owner/repo</code>. Leave "Only these" empty to watch everything.</p>
         <div class="two-col">
-          <label>Only include<textarea name="repo_include" rows="3" placeholder="my-org/*"></textarea></label>
-          <label>Exclude<textarea name="repo_exclude" rows="3" placeholder="my-org/sandbox"></textarea></label>
+          <label>Only these<textarea name="repo_include" rows="3" placeholder="my-org/*"></textarea></label>
+          <label>Never these<textarea name="repo_exclude" rows="3" placeholder="my-org/sandbox"></textarea></label>
         </div>
       </fieldset>
 
       <fieldset>
         <legend>Alerts</legend>
-        <label class="check"><input type="checkbox" name="desktop_notifications"> macOS desktop notifications</label>
-        <label class="check"><input type="checkbox" name="sound"> Play a chirp on new updates</label>
-        <label class="check"><input type="checkbox" name="quiet_hours.enabled"> Quiet hours
+        <label class="check"><input type="checkbox" name="desktop_notifications"> macOS notifications</label>
+        <label class="check"><input type="checkbox" name="sound"> Play a chirp for new updates</label>
+        <label class="check"><input type="checkbox" name="quiet_hours.enabled"> Stay quiet from
           <input type="time" name="quiet_hours.start"> to <input type="time" name="quiet_hours.end">
         </label>
-        <p class="hint">Notify me when…</p>
+        <p class="hint">Alert me when…</p>
         <div id="notify-options" class="notify-grid"></div>
       </fieldset>
 
       <fieldset>
-        <legend>Advanced</legend>
-        <label>GitHub GraphQL endpoint <input type="url" name="github_graphql_url" required></label>
-        <p class="hint">For GitHub Enterprise use <code>https://HOST/api/graphql</code>. The token comes from <code>GH_TOKEN</code> in <code>.env</code>.</p>
+        <legend>GitHub Enterprise</legend>
+        <label>GraphQL endpoint <input type="url" name="github_graphql_url" required></label>
+        <p class="hint">Use <code>https://HOST/api/graphql</code> for Enterprise. The token comes from <code>GH_TOKEN</code> or your <code>gh</code> login.</p>
       </fieldset>
 
       <footer class="dialog-foot">
         <span id="settings-status" class="muted"></span>
         <button value="cancel" formnovalidate>Cancel</button>
-        <button id="btn-save" value="save" class="primary">Save</button>
+        <button id="btn-save" value="save" class="primary">Save settings</button>
       </footer>
     </form>
   </dialog>

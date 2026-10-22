@@ -29,6 +29,15 @@ app = FastAPI(title="PR Buddy", lifespan=run_lifespan)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
+@app.middleware("http")
+async def add_revalidate_header(request: Request, call_next):
+    # Always revalidate the UI so a rebuilt container never serves stale JS/CSS.
+    response = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 @app.get("/")
 async def get_index():
     return FileResponse(STATIC_DIR / "index.html")

@@ -14,9 +14,9 @@ const EVENT_LABELS = {
   pr_closed: ["🚫", "Closed"],
 };
 const STATUS_LABELS = {
-  draft: "draft", conflict: "conflict", checks_failing: "checks failing",
-  changes_requested: "changes requested", approved: "ready to merge",
-  waiting_review: "awaiting review", open: "open",
+  draft: "Draft", conflict: "Conflict", checks_failing: "Checks failing",
+  changes_requested: "Changes requested", approved: "Ready to merge",
+  waiting_review: "Awaiting review", open: "Open",
 };
 const ATTENTION_STATUSES = new Set(["changes_requested", "conflict", "checks_failing", "approved"]);
 const TROUBLE_STATUSES = new Set(["changes_requested", "conflict", "checks_failing"]);
@@ -31,11 +31,20 @@ const MOUTHS = {
   sleepy: "M54 72 Q60 74 66 72",
 };
 const BUBBLE_MS = 7000;
+const QUOTA_WARN_AT = 500;
+const FACET_PREVIEW = 6;
 const THEME_KEY = "pr-buddy-theme";
-// [id, name, bg, accent] — swatch colours mirror themes.css.
+const UI_KEY = "pr-buddy-ui";
+// [id, name, bg, accent]; swatch colours mirror themes.css.
 const THEMES = {
   dark: [["night", "Night shift", "#14161d", "#8d95ff"], ["deepsea", "Deep sea", "#0d191e", "#4fd1c5"], ["ember", "Ember", "#19130f", "#f0a04b"]],
   light: [["daylight", "Daylight", "#f3f5f8", "#3552f2"], ["meadow", "Meadow", "#eef3ea", "#2b7f52"], ["lilac", "Lilac", "#f5f1fa", "#7b45cf"]],
+};
+const DATE_RANGE_LABELS = { 1: "in the last 24 hours", 7: "in the last 7 days", 30: "in the last 30 days", older7: "more than 7 days ago" };
+const STATUS_FILTER_LABELS = { needs_me: "Needs me", waiting_review: "Awaiting review", approved: "Ready to merge", trouble: "Failing, conflict or changes requested", draft: "Draft" };
+const DEFAULT_FILTERS = {
+  search: "", repos: [], authors: [], dateField: "updated_at", dateRange: "any",
+  from: "", to: "", status: "all", hideBots: false, sort: "updated_desc",
 };
 
 let state = null;
@@ -45,10 +54,13 @@ let bubbleQueue = [];
 let bubbleTimer = null;
 let pipWindow = null;
 let audioCtx = null;
+let ui = loadUiState();
 
 const findEl = (sel, root = document) => root.querySelector(sel);
 const buddyEl = findEl("#buddy");
 const homeEl = findEl("#buddy-home");
+
+/* Helpers */
 
 function escapeHtml(text) {
   return String(text ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -61,6 +73,14 @@ function formatRelativeTime(iso) {
   if (secs < 3600) return `${Math.floor(secs / 60)}m ago`;
   if (secs < 86400) return `${Math.floor(secs / 3600)}h ago`;
   return `${Math.floor(secs / 86400)}d ago`;
+}
+
+function formatClock(iso) {
+  return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+function getAgeDays(iso) {
+  return (Date.now() - new Date(iso).getTime()) / 86400000;
 }
 
 function checkQuietHours() {
@@ -79,6 +99,266 @@ function countAttention(s) {
   return s.mine.filter(pr => ATTENTION_STATUSES.has(pr.status)).length;
 }
 
+/* Persisted UI state (per browser) */
+
+function loadUiState() {
+  const fresh = { tab: "review", filters: {}, expanded: {} };
+  try {
+    const saved = JSON.parse(localStorage.getItem(UI_KEY) || "{}");
+    return { ...fresh, ...saved };
+  } catch { return fresh; }
+}
+
+function saveUiState() {
+  try { localStorage.setItem(UI_KEY, JSON.stringify(ui)); } catch { /* convenience only */ }
+}
+
+function getFilters(tab = ui.tab) {
+  ui.filters[tab] = { ...DEFAULT_FILTERS, ...(ui.filters[tab] || {}) };
+  return ui.filters[tab];
+}
+
+function updateFilters(patch) {
+  Object.assign(getFilters(), patch);
+  saveUiState();
+  renderWorkspace();
+}
+
+/* Filtering */
+
+function getTabItems(tab) {
+  if (!state) return [];
+  if (tab === "review") return state.to_review;
+  if (tab === "mine") return state.mine;
+  return state.events.map(e => ({ ...e.pr, event: e, created_at: e.at, updated_at: e.at, is_bot: false }));
+}
+
+function checkDateMatch(iso, f) {
+  if (f.dateRange === "any" || !iso) return true;
+  const age = getAgeDays(iso);
+  if (f.dateRange === "older7") return age > 7;
+  if (f.dateRange === "custom") {
+    const t = new Date(iso).getTime();
+    if (f.from && t < new Date(`${f.from}T00:00:00`).getTime()) return false;
+    if (f.to && t > new Date(`${f.to}T23:59:59`).getTime()) return false;
+    return true;
+  }
+  return age <= Number(f.dateRange);
+}
+
+function checkStatusMatch(item, status) {
+  if (status === "all" || !item.status) return true;
+  if (status === "needs_me") return ATTENTION_STATUSES.has(item.status);
+  if (status === "trouble") return TROUBLE_STATUSES.has(item.status);
+  return item.status === status;
+}
+
+function checkItemMatch(item, f, tab, skip) {
+  if (f.search) {
+    const q = f.search.trim().toLowerCase().replace(/^#/, "");
+    const haystack = [item.title, item.repo, item.author, String(item.number), item.event?.message].join(" ").toLowerCase();
+    if (q && !haystack.includes(q)) return false;
+  }
+  if (skip !== "repos" && f.repos.length && !f.repos.includes(item.repo)) return false;
+  if (skip !== "authors" && f.authors.length && !f.authors.includes(item.author)) return false;
+  if (f.hideBots && item.is_bot) return false;
+  if (!checkDateMatch(tab === "activity" ? item.created_at : item[f.dateField], f)) return false;
+  return tab !== "mine" || checkStatusMatch(item, f.status);
+}
+
+function sortItems(items, sort) {
+  const by = {
+    updated_desc: (a, b) => b.updated_at.localeCompare(a.updated_at),
+    created_asc: (a, b) => a.created_at.localeCompare(b.created_at),
+    created_desc: (a, b) => b.created_at.localeCompare(a.created_at),
+    size_asc: (a, b) => (a.additions + a.deletions) - (b.additions + b.deletions),
+    repo: (a, b) => a.repo.localeCompare(b.repo) || a.number - b.number,
+  }[sort] || (() => 0);
+  return [...items].sort(by);
+}
+
+function getCommonOwner() {
+  const owners = new Set([...state.to_review, ...state.mine].map(pr => pr.repo.split("/")[0]));
+  return owners.size === 1 ? [...owners][0] : null;
+}
+
+function formatRepo(repo) {
+  const owner = state && getCommonOwner();
+  return owner && repo.startsWith(`${owner}/`) ? repo.slice(owner.length + 1) : repo;
+}
+
+/* Rendering: PR rows */
+
+function renderSize(pr) {
+  if (pr.additions == null) return "";
+  const files = pr.changed_files === 1 ? "1 file" : `${pr.changed_files} files`;
+  return `<span class="size" title="${files} changed"><span class="add">+${pr.additions}</span> <span class="del">−${pr.deletions}</span></span>`;
+}
+
+function renderPrRow(pr, kind) {
+  const checks = `<span class="ci ${pr.checks || ""}" title="Checks: ${(pr.checks || "none").toLowerCase()}"></span>`;
+  const bot = pr.is_bot ? `<span class="bot-tag">bot</span>` : "";
+  const meta = [`<span class="repo-tag" title="${escapeHtml(pr.repo)}">${escapeHtml(formatRepo(pr.repo))}</span>`];
+  let chip = "";
+  if (kind === "mine") {
+    if (pr.pending_reviewers.length) meta.push(`<span>Waiting on ${escapeHtml(pr.pending_reviewers.join(", "))}</span>`);
+    meta.push(`<span>💬 ${pr.comments}</span>`, `<span>Updated ${formatRelativeTime(pr.updated_at)}</span>`);
+    chip = `<span class="chip ${pr.status}">${STATUS_LABELS[pr.status] || pr.status}</span>`;
+  } else {
+    meta.push(`<span>${escapeHtml(pr.author)}${bot}</span>`, `<span>Updated ${formatRelativeTime(pr.updated_at)}</span>`);
+    const age = getAgeDays(pr.created_at);
+    if (pr.is_draft) chip = `<span class="chip">Draft</span>`;
+    else if (age > 2) chip = `<span class="chip ${age > 14 ? "bad" : "warn"}" title="Opened ${new Date(pr.created_at).toLocaleDateString()}">Open ${Math.floor(age)}d</span>`;
+  }
+  return `<li class="pr-row">
+    <img class="avatar" src="${escapeHtml(pr.author_avatar)}" alt="" loading="lazy">
+    <div><a class="pr-title" href="${escapeHtml(pr.url)}" target="_blank" rel="noopener">${escapeHtml(pr.title)}<span class="num">#${pr.number}</span></a>
+      <div class="pr-meta">${meta.join("")}</div></div>
+    <div class="pr-side">${renderSize(pr) || "<span></span>"}${checks}${chip || "<span></span>"}</div></li>`;
+}
+
+function renderActivityRow(item) {
+  const e = item.event;
+  const [icon, label] = EVENT_LABELS[e.type] || ["•", e.type];
+  return `<li><span>${icon}</span>
+    <div><strong>${label}</strong>: ${escapeHtml(e.message)}
+      <a href="${escapeHtml(e.pr.url)}" target="_blank" rel="noopener">${escapeHtml(formatRepo(e.pr.repo))}#${e.pr.number} ${escapeHtml(e.pr.title)}</a></div>
+    <span class="when" title="${new Date(e.at).toLocaleString()}">${formatRelativeTime(e.at)}</span></li>`;
+}
+
+function renderMiniRow(pr, kind) {
+  const meta = kind === "mine"
+    ? `<span class="chip ${pr.status}">${STATUS_LABELS[pr.status] || pr.status}</span>`
+    : `<span>${escapeHtml(pr.author)}</span><span>${formatRelativeTime(pr.created_at)}</span>`;
+  return `<li><a href="${escapeHtml(pr.url)}" target="_blank" rel="noopener" title="${escapeHtml(pr.title)}">${escapeHtml(pr.title)}</a>
+    <div class="pr-meta"><span>${escapeHtml(formatRepo(pr.repo))}#${pr.number}</span>${meta}</div></li>`;
+}
+
+function renderMiniList(el, items, kind, emptyText) {
+  el.innerHTML = items.length ? items.map(pr => renderMiniRow(pr, kind)).join("") : `<li class="empty">${emptyText}</li>`;
+}
+
+/* Rendering: facets, filter bar, workspace */
+
+function renderFacet(key, values, items) {
+  const counts = new Map();
+  items.forEach(item => counts.set(item[key === "repos" ? "repo" : "author"], (counts.get(item[key === "repos" ? "repo" : "author"]) || 0) + 1));
+  const selected = new Set(values);
+  const entries = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  selected.forEach(v => { if (!counts.has(v)) entries.push([v, 0]); });
+  const max = Math.max(1, ...entries.map(([, n]) => n));
+  const expanded = ui.expanded[key];
+  const visible = expanded ? entries : entries.filter(([v], i) => i < FACET_PREVIEW || selected.has(v));
+  const list = findEl(`#facet-${key}`);
+  if (!entries.length) {
+    list.innerHTML = `<li class="facet-empty">Nothing here yet</li>`;
+  } else {
+    const bots = new Set(items.filter(i => i.is_bot).map(i => i.author));
+    list.innerHTML = visible.map(([value, n]) => {
+      const name = key === "repos" ? formatRepo(value) : value;
+      const tag = key === "authors" && bots.has(value) ? `<span class="bot-tag">bot</span>` : "";
+      return `<li><label style="--share:${n / max}" title="${escapeHtml(value)}">
+        <input type="checkbox" data-facet="${key}" value="${escapeHtml(value)}" ${selected.has(value) ? "checked" : ""}>
+        <span class="name">${escapeHtml(name)}${tag}</span><span class="n">${n}</span></label></li>`;
+    }).join("") + (entries.length > FACET_PREVIEW
+      ? `<li class="facet-more"><button class="link" data-expand-facet="${key}">${expanded ? "Show fewer" : `Show all ${entries.length}`}</button></li>` : "");
+  }
+  findEl(`[data-clear-facet="${key}"]`).hidden = !values.length;
+}
+
+function syncFilterControls(f) {
+  findEl("#f-search").value = f.search;
+  findEl("#f-date-field").value = f.dateField;
+  findEl("#f-date-range").value = f.dateRange;
+  findEl("#f-from").value = f.from;
+  findEl("#f-to").value = f.to;
+  findEl("#f-custom").hidden = f.dateRange !== "custom";
+  findEl("#f-status").value = f.status;
+  findEl("#f-hide-bots").checked = f.hideBots;
+  findEl("#f-sort").value = f.sort;
+  findEl("#f-status").hidden = ui.tab !== "mine";
+  findEl("#f-sort").hidden = ui.tab === "activity";
+  findEl("#f-date-field").hidden = ui.tab === "activity";
+  findEl("#f-hide-bots").closest("label").hidden = ui.tab === "activity";
+}
+
+function describeActiveFilters(f) {
+  const chips = [];
+  if (f.search) chips.push(["search", `“${f.search}”`]);
+  f.repos.forEach(r => chips.push([`repos:${r}`, formatRepo(r)]));
+  f.authors.forEach(a => chips.push([`authors:${a}`, a]));
+  if (f.dateRange !== "any") {
+    const field = ui.tab === "activity" ? "Happened" : (f.dateField === "created_at" ? "Opened" : "Updated");
+    const range = f.dateRange === "custom" ? `between ${f.from || "…"} and ${f.to || "…"}` : DATE_RANGE_LABELS[f.dateRange];
+    chips.push(["date", `${field} ${range}`]);
+  }
+  if (ui.tab === "mine" && f.status !== "all") chips.push(["status", STATUS_FILTER_LABELS[f.status]]);
+  if (ui.tab !== "activity" && f.hideBots) chips.push(["bots", "Bots hidden"]);
+  return chips;
+}
+
+function removeFilter(key) {
+  const f = getFilters();
+  if (key === "search") f.search = "";
+  else if (key === "date") Object.assign(f, { dateRange: "any", from: "", to: "" });
+  else if (key === "status") f.status = "all";
+  else if (key === "bots") f.hideBots = false;
+  else {
+    const [facet, value] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)];
+    f[facet] = f[facet].filter(v => v !== value);
+  }
+  saveUiState();
+  renderWorkspace();
+}
+
+function renderEmptyState(total) {
+  const messages = {
+    review: ["Your review queue is empty", "New review requests will show up here, and the bot will tell you."],
+    mine: ["You have no open PRs", "PRs you open will show up here with their review and CI status."],
+    activity: ["No activity yet", "Approvals, comments, CI results and new requests get logged here as they happen."],
+  };
+  if (total) return `<li class="empty"><strong>No matches</strong>Nothing matches these filters. <button class="link" data-action="clear-filters">Clear filters</button></li>`;
+  const [title, body] = messages[ui.tab];
+  return `<li class="empty"><strong>${title}</strong>${body}</li>`;
+}
+
+function renderWorkspace() {
+  if (!state) return;
+  const tab = ui.tab;
+  const f = getFilters();
+  const all = getTabItems(tab);
+  const matches = sortItems(all.filter(item => checkItemMatch(item, f, tab)), tab === "activity" ? "updated_desc" : f.sort);
+
+  document.querySelectorAll("[data-tab]").forEach(btn => btn.setAttribute("aria-selected", String(btn.dataset.tab === tab)));
+  findEl("#tab-count-review").textContent = state.to_review.length;
+  findEl("#tab-count-mine").textContent = state.mine.length;
+  findEl("#tab-count-activity").textContent = state.events.length;
+
+  syncFilterControls(f);
+  renderFacet("repos", f.repos, all.filter(item => checkItemMatch(item, f, tab, "repos")));
+  renderFacet("authors", f.authors, all.filter(item => checkItemMatch(item, f, tab, "authors")));
+
+  const chips = describeActiveFilters(f);
+  findEl("#active-filters").innerHTML = chips.map(([key, label]) =>
+    `<button data-remove-filter="${escapeHtml(key)}" title="Remove filter">${escapeHtml(label)} ✕</button>`).join("");
+  findEl("#btn-clear-filters").hidden = !chips.length;
+  findEl("#btn-clear").hidden = tab !== "activity" || !state.events.length;
+  findEl("#result-count").textContent = all.length
+    ? (matches.length === all.length ? `${all.length} ${tab === "activity" ? "updates" : "PRs"}` : `Showing ${matches.length} of ${all.length}`)
+    : "";
+
+  const prList = findEl("#pr-list");
+  const activityList = findEl("#activity-list");
+  prList.hidden = tab === "activity";
+  activityList.hidden = tab !== "activity";
+  const target = tab === "activity" ? activityList : prList;
+  target.innerHTML = matches.length
+    ? matches.map(item => (tab === "activity" ? renderActivityRow(item) : renderPrRow(item, tab))).join("")
+    : renderEmptyState(all.length);
+}
+
+/* Rendering: bot, header */
+
 function resolveMood(s) {
   if (s.error) return "dizzy";
   if (moodOverride && Date.now() < moodOverride.until) return moodOverride.mood;
@@ -88,62 +368,14 @@ function resolveMood(s) {
 }
 
 function buildIdleMessage(s) {
-  if (!s.token_configured) return "I need a GH_TOKEN to start watching 🔑";
-  if (s.error) return `Ouch, GitHub trouble: ${s.error}`;
+  if (!s.token_configured) return "I need a GitHub token to start watching. Run ./start.sh";
+  if (s.error) return `I can't reach GitHub: ${s.error}`;
   if (!s.last_poll) return "Checking GitHub…";
   const parts = [];
-  if (s.to_review.length) parts.push(`${s.to_review.length} PR${s.to_review.length > 1 ? "s" : ""} waiting for your review`);
+  if (s.to_review.length) parts.push(`${s.to_review.length} PR${s.to_review.length > 1 ? "s" : ""} waiting for your review.`);
   const attention = countAttention(s);
-  if (attention) parts.push(`${attention} of yours need${attention > 1 ? "" : "s"} you`);
-  return parts.length ? parts.join(" · ") : "All clear, nothing needs you right now ✨";
-}
-
-function renderPrRow(pr, kind) {
-  const checks = pr.checks ? `<span><i class="dot ${pr.checks}"></i>${pr.checks.toLowerCase()}</span>` : "";
-  let chip;
-  if (kind === "mine") {
-    const reviewers = pr.pending_reviewers.length ? `<span>waiting on ${escapeHtml(pr.pending_reviewers.join(", "))}</span>` : "";
-    chip = `<span class="chip ${pr.status}">${STATUS_LABELS[pr.status] || pr.status}</span>`;
-    return `<li class="pr-row">
-      <img src="${escapeHtml(pr.author_avatar)}" alt="" loading="lazy">
-      <div><a class="pr-title" href="${escapeHtml(pr.url)}" target="_blank" rel="noopener">${escapeHtml(pr.title)}</a>
-        <div class="pr-meta"><span>${escapeHtml(pr.repo)}#${pr.number}</span>${checks}${reviewers}<span>💬 ${pr.comments}</span><span>updated ${formatRelativeTime(pr.updated_at)}</span></div></div>
-      ${chip}</li>`;
-  }
-  const ageDays = (Date.now() - new Date(pr.created_at).getTime()) / 86400000;
-  chip = ageDays > 2 ? `<span class="chip stale">opened ${Math.floor(ageDays)}d ago</span>` : (pr.is_draft ? `<span class="chip">draft</span>` : "");
-  return `<li class="pr-row">
-    <img src="${escapeHtml(pr.author_avatar)}" alt="" loading="lazy">
-    <div><a class="pr-title" href="${escapeHtml(pr.url)}" target="_blank" rel="noopener">${escapeHtml(pr.title)}</a>
-      <div class="pr-meta"><span>${escapeHtml(pr.repo)}#${pr.number}</span><span>by ${escapeHtml(pr.author)}</span>${checks}<span>updated ${formatRelativeTime(pr.updated_at)}</span></div></div>
-    ${chip}</li>`;
-}
-
-function renderMiniRow(pr, kind) {
-  const meta = kind === "mine"
-    ? `<span class="chip ${pr.status}">${STATUS_LABELS[pr.status] || pr.status}</span>`
-    : `<span>by ${escapeHtml(pr.author)} · ${formatRelativeTime(pr.created_at)}</span>`;
-  return `<li><a href="${escapeHtml(pr.url)}" target="_blank" rel="noopener" title="${escapeHtml(pr.title)}">${escapeHtml(pr.title)}</a>
-    <div class="pr-meta"><span>${escapeHtml(pr.repo)}#${pr.number}</span>${meta}</div></li>`;
-}
-
-function renderList(el, items, renderRow, kind, emptyText) {
-  el.innerHTML = items.length ? items.map(pr => renderRow(pr, kind)).join("") : `<li class="empty">${emptyText}</li>`;
-}
-
-function renderActivity(events) {
-  const el = findEl("#activity-list");
-  if (!events.length) {
-    el.innerHTML = `<li class="empty" style="display:block">No activity yet. I'll log updates here as they happen.</li>`;
-    return;
-  }
-  el.innerHTML = events.slice(0, 50).map(e => {
-    const [icon, label] = EVENT_LABELS[e.type] || ["•", e.type];
-    return `<li><span>${icon}</span>
-      <div><strong>${label}</strong>: ${escapeHtml(e.message)}
-        <a href="${escapeHtml(e.pr.url)}" target="_blank" rel="noopener">${escapeHtml(e.pr.repo)}#${e.pr.number} · ${escapeHtml(e.pr.title)}</a></div>
-      <span class="when">${formatRelativeTime(e.at)}</span></li>`;
-  }).join("");
+  if (attention) parts.push(`${attention} of yours need${attention > 1 ? "" : "s"} you.`);
+  return parts.length ? parts.join(" ") : "All clear. Nothing needs you right now ✨";
 }
 
 function renderBuddy(s) {
@@ -156,17 +388,35 @@ function renderBuddy(s) {
   findEl("#count-review").textContent = s.to_review.length;
   findEl("#count-attention").textContent = countAttention(s);
   findEl("#count-mine").textContent = s.mine.length;
-  renderList(findEl("#mini-review"), s.to_review.slice(0, 8), renderMiniRow, "review", "Nothing to review 🙌");
+  renderMiniList(findEl("#mini-review"), s.to_review.slice(0, 8), "review", "Nothing to review 🙌");
   const sortedMine = [...s.mine].sort((a, b) => ATTENTION_STATUSES.has(b.status) - ATTENTION_STATUSES.has(a.status));
-  renderList(findEl("#mini-mine"), sortedMine.slice(0, 8), renderMiniRow, "mine", "No open PRs");
+  renderMiniList(findEl("#mini-mine"), sortedMine.slice(0, 8), "mine", "No open PRs");
   if (!bubbleTimer) showBubble(buildIdleMessage(s));
 }
 
-function renderStatus(s) {
-  const who = s.viewer ? `@${s.viewer.login}` : "";
-  const when = s.polling ? "checking GitHub…" : (s.last_poll ? `checked ${formatRelativeTime(s.last_poll)}` : "waiting for first check");
-  const rate = s.rate_limit ? ` · ${s.rate_limit.remaining} API pts left` : "";
-  findEl("#poll-status").textContent = [who, when].filter(Boolean).join(" · ") + rate;
+function renderQuota(s) {
+  const rl = s.rate_limit;
+  const warn = findEl("#quota-warning");
+  warn.hidden = !rl || rl.remaining >= QUOTA_WARN_AT;
+  if (rl) {
+    warn.textContent = `GitHub API budget low: ${rl.remaining} left until ${formatClock(rl.resetAt)}`;
+    findEl("#quota-detail").textContent =
+      `GitHub API budget: ${rl.remaining.toLocaleString()} of 5,000 points left this hour (resets at ${formatClock(rl.resetAt)}). ` +
+      `Each check uses about 3, so you only run low if other tools share this token.`;
+  }
+}
+
+function renderHeader(s) {
+  const avatar = findEl("#viewer-avatar");
+  if (s.viewer) {
+    avatar.src = s.viewer.avatarUrl;
+    avatar.hidden = false;
+    findEl("#viewer-login").textContent = `@${s.viewer.login}`;
+  }
+  findEl("#poll-status").textContent = s.polling
+    ? "Checking GitHub…"
+    : (s.last_poll ? `Checked ${formatRelativeTime(s.last_poll)}` : "Waiting for first check");
+  renderQuota(s);
   const banner = findEl("#error-banner");
   banner.hidden = !s.error;
   banner.textContent = s.error ? `⚠ ${s.error}` : "";
@@ -174,17 +424,15 @@ function renderStatus(s) {
 
 function renderAll() {
   if (!state) return;
-  renderStatus(state);
+  renderHeader(state);
   renderBuddy(state);
-  findEl("#review-count").textContent = state.to_review.length;
-  findEl("#mine-count").textContent = state.mine.length;
-  renderList(findEl("#review-list"), state.to_review, renderPrRow, "review", "No PRs waiting on your review 🎈");
-  renderList(findEl("#mine-list"), state.mine, renderPrRow, "mine", "You have no open PRs.");
-  renderActivity(state.events);
+  renderWorkspace();
   const n = state.to_review.length;
   document.title = n ? `(${n}) PR Buddy` : "PR Buddy";
   if (pipWindow) pipWindow.document.title = document.title;
 }
+
+/* Bubble, sound, notifications */
 
 function showBubble(text, url) {
   findEl("#bubble-text").textContent = text;
@@ -240,14 +488,13 @@ function sendDesktopNotification(event) {
 
 function announceEvents(events) {
   if (!events.length) return;
-  const quiet = checkQuietHours();
   const latest = events[events.length - 1];
   if (HAPPY_EVENTS.has(latest.type)) moodOverride = { mood: "happy", until: Date.now() + 10000 };
   else if (WORRY_EVENTS.has(latest.type)) moodOverride = { mood: "worried", until: Date.now() + 10000 };
   bubbleQueue.push(...events);
   if (!bubbleTimer) runBubbleQueue();
   bounceBot();
-  if (quiet) return;
+  if (checkQuietHours()) return;
   if (settings?.sound) playChirp();
   if (settings?.desktop_notifications) events.slice(0, 5).forEach(sendDesktopNotification);
 }
@@ -259,8 +506,10 @@ function connectStream() {
     if (data.type === "state") { state = data.state; renderAll(); }
     if (data.type === "events") announceEvents(data.events);
   };
-  source.onerror = () => { findEl("#poll-status").textContent = "reconnecting to PR Buddy…"; };
+  source.onerror = () => { findEl("#poll-status").textContent = "Reconnecting to PR Buddy…"; };
 }
+
+/* Floating window */
 
 async function openFloatingBuddy() {
   if (pipWindow) { pipWindow.focus(); return; }
@@ -292,7 +541,7 @@ async function openFloatingBuddy() {
 function updateNotifyButton() {
   const btn = findEl("#btn-notify");
   if (!("Notification" in window)) { btn.hidden = true; return; }
-  btn.textContent = Notification.permission === "granted" ? "🔔 Alerts on" : "🔔 Enable alerts";
+  btn.textContent = Notification.permission === "granted" ? "🔔 Alerts on" : "🔔 Turn on alerts";
   btn.disabled = Notification.permission === "granted";
 }
 
@@ -398,17 +647,66 @@ async function loadSettings() {
 
 async function saveSettings() {
   const status = findEl("#settings-status");
-  status.textContent = "saving…";
+  status.textContent = "Saving…";
   const resp = await fetch("/api/settings", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(readSettingsForm()),
   });
-  if (!resp.ok) { status.textContent = `save failed (${resp.status})`; return false; }
+  if (!resp.ok) { status.textContent = `Couldn't save settings (HTTP ${resp.status})`; return false; }
   settings = (await resp.json()).settings;
   status.textContent = "";
   renderAll();
   return true;
+}
+
+/* Wiring */
+
+function selectTab(tab) {
+  ui.tab = tab;
+  saveUiState();
+  renderWorkspace();
+}
+
+function bindFilterControls() {
+  let searchTimer;
+  findEl("#f-search").addEventListener("input", e => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => updateFilters({ search: e.target.value }), 150);
+  });
+  findEl("#f-date-field").addEventListener("change", e => updateFilters({ dateField: e.target.value }));
+  findEl("#f-date-range").addEventListener("change", e => updateFilters({ dateRange: e.target.value }));
+  findEl("#f-from").addEventListener("change", e => updateFilters({ from: e.target.value }));
+  findEl("#f-to").addEventListener("change", e => updateFilters({ to: e.target.value }));
+  findEl("#f-status").addEventListener("change", e => updateFilters({ status: e.target.value }));
+  findEl("#f-hide-bots").addEventListener("change", e => updateFilters({ hideBots: e.target.checked }));
+  findEl("#f-sort").addEventListener("change", e => updateFilters({ sort: e.target.value }));
+
+  findEl(".facets").addEventListener("change", e => {
+    const box = e.target.closest("[data-facet]");
+    if (!box) return;
+    const key = box.dataset.facet;
+    const values = new Set(getFilters()[key]);
+    box.checked ? values.add(box.value) : values.delete(box.value);
+    updateFilters({ [key]: [...values] });
+  });
+  findEl(".facets").addEventListener("click", e => {
+    const clear = e.target.closest("[data-clear-facet]");
+    const expand = e.target.closest("[data-expand-facet]");
+    if (clear) { e.preventDefault(); updateFilters({ [clear.dataset.clearFacet]: [] }); }
+    if (expand) {
+      ui.expanded[expand.dataset.expandFacet] = !ui.expanded[expand.dataset.expandFacet];
+      saveUiState();
+      renderWorkspace();
+    }
+  });
+  findEl("#active-filters").addEventListener("click", e => {
+    const chip = e.target.closest("[data-remove-filter]");
+    if (chip) removeFilter(chip.dataset.removeFilter);
+  });
+  const clearAll = () => { ui.filters[ui.tab] = { ...DEFAULT_FILTERS, sort: getFilters().sort }; saveUiState(); renderWorkspace(); };
+  findEl("#btn-clear-filters").addEventListener("click", clearAll);
+  findEl(".workspace").addEventListener("click", e => { if (e.target.closest('[data-action="clear-filters"]')) clearAll(); });
 }
 
 function bindUi() {
@@ -422,17 +720,28 @@ function bindUi() {
     if (opt) selectTheme(opt.dataset.themeId);
   });
   document.addEventListener("click", e => { if (!e.target.closest(".theme-menu")) toggleThemePicker(false); });
-  document.addEventListener("keydown", e => { if (e.key === "Escape") toggleThemePicker(false); });
-  findEl("#btn-settings").addEventListener("click", async () => { await loadSettings(); findEl("#settings-dialog").showModal(); });
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape") toggleThemePicker(false);
+    // "/" jumps to search, like GitHub.
+    if (e.key === "/" && !e.target.closest("input, textarea, select")) { e.preventDefault(); findEl("#f-search").focus(); }
+  });
+  findEl("#btn-settings").addEventListener("click", async () => {
+    await loadSettings();
+    if (state) renderQuota(state);
+    findEl("#settings-dialog").showModal();
+  });
   findEl("#settings-form").addEventListener("submit", async e => {
     if (e.submitter?.value !== "save") return;
     e.preventDefault();
     if (await saveSettings()) findEl("#settings-dialog").close();
   });
+  document.querySelectorAll("[data-tab]").forEach(btn => btn.addEventListener("click", () => selectTab(btn.dataset.tab)));
   document.querySelectorAll("[data-jump]").forEach(btn => btn.addEventListener("click", () => {
     window.focus();
-    document.getElementById(btn.dataset.jump).scrollIntoView({ behavior: "smooth" });
+    selectTab(btn.dataset.jump);
+    findEl(".workspace").scrollIntoView({ behavior: "smooth" });
   }));
+  bindFilterControls();
   // Unlock audio on first interaction so chirps can play later.
   document.addEventListener("click", () => { audioCtx ||= new AudioContext(); }, { once: true });
 }
