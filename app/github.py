@@ -1,3 +1,4 @@
+import asyncio
 import fnmatch
 import os
 import ssl
@@ -19,18 +20,25 @@ PR_FIELDS = """
   latestReviews(first: 20) { nodes { author { login } state submittedAt } }
 """
 
-DASHBOARD_QUERY = f"""
-query($reviewQuery: String!, $mineQuery: String!) {{
-  viewer {{ login avatarUrl }}
-  rateLimit {{ remaining resetAt }}
-  toReview: search(query: $reviewQuery, type: ISSUE, first: 50) {{
-    nodes {{ ... on PullRequest {{ {PR_FIELDS} }} }}
-  }}
-  mine: search(query: $mineQuery, type: ISSUE, first: 50) {{
-    nodes {{ ... on PullRequest {{ {PR_FIELDS} }} }}
-  }}
+# Search returns IDs only: heavy fields make GitHub search silently drop results.
+SEARCH_QUERY = """
+query($reviewQuery: String!, $mineQuery: String!) {
+  viewer { login avatarUrl }
+  rateLimit { remaining resetAt }
+  toReview: search(query: $reviewQuery, type: ISSUE, first: 100) { issueCount nodes { ... on PullRequest { id } } }
+  mine: search(query: $mineQuery, type: ISSUE, first: 100) { issueCount nodes { ... on PullRequest { id } } }
+}
+"""
+
+DETAILS_QUERY = f"""
+query($ids: [ID!]!) {{
+  nodes(ids: $ids) {{ ... on PullRequest {{ {PR_FIELDS} }} }}
 }}
 """
+DETAILS_BATCH = 10
+SEARCH_LIMIT = 100
+SEARCH_ATTEMPTS = 3
+RETRY_DELAY_SECONDS = 2
 
 PR_STATE_QUERY = """
 query($ids: [ID!]!) {
@@ -41,6 +49,10 @@ query($ids: [ID!]!) {
 
 class GitHubError(Exception):
     pass
+
+
+class PartialResultsError(GitHubError):
+    """GitHub search dropped results; the caller should keep its last snapshot."""
 
 
 def build_search_queries(settings: dict) -> tuple[str, str]:
@@ -115,30 +127,67 @@ class GitHubClient:
             headers={"Authorization": f"Bearer {token}", "User-Agent": "pr-buddy"},
         )
 
-    async def run_query(self, query: str, variables: dict) -> dict:
+    async def run_query_once(self, query: str, variables: dict) -> dict:
         resp = await self.http.post(self.graphql_url, json={"query": query, "variables": variables})
         if resp.status_code == 401:
             raise GitHubError("GitHub rejected the token (401). Check GH_TOKEN.")
         if resp.status_code >= 400:
             raise GitHubError(f"GitHub API error {resp.status_code}: {resp.text[:200]}")
-        payload = resp.json()
+        try:
+            payload = resp.json()
+        except ValueError:
+            raise GitHubError(f"GitHub sent an unreadable response (HTTP {resp.status_code}).") from None
         if payload.get("errors") and not payload.get("data"):
             raise GitHubError("; ".join(e.get("message", "unknown") for e in payload["errors"]))
         return payload["data"]
 
-    async def fetch_dashboard(self, settings: dict) -> dict:
-        review_query, mine_query = build_search_queries(settings)
-        data = await self.run_query(DASHBOARD_QUERY, {"reviewQuery": review_query, "mineQuery": mine_query})
+    async def run_query(self, query: str, variables: dict) -> dict:
+        """Run a query, retrying once on transient network or response errors."""
+        try:
+            return await self.run_query_once(query, variables)
+        except (httpx.TransportError, GitHubError) as exc:
+            if "401" in str(exc):
+                raise
+            await asyncio.sleep(RETRY_DELAY_SECONDS)
+            return await self.run_query_once(query, variables)
 
-        def parse_nodes(key: str) -> list[dict]:
-            nodes = [n for n in data[key]["nodes"] if n and n.get("id")]
-            return filter_pull_requests([parse_pull_request(n) for n in nodes], settings)
+    async def fetch_details(self, ids: list[str]) -> dict[str, dict]:
+        batches = [ids[i:i + DETAILS_BATCH] for i in range(0, len(ids), DETAILS_BATCH)]
+        results = await asyncio.gather(*(self.run_query(DETAILS_QUERY, {"ids": b}) for b in batches))
+        return {n["id"]: n for data in results for n in data["nodes"] if n and n.get("id")}
+
+    async def search_ids(self, settings: dict) -> tuple[dict, dict[str, list[str]]]:
+        """Search until both lists are complete; GitHub drops results on roughly 1 in 10 calls."""
+        review_query, mine_query = build_search_queries(settings)
+        missing = ""
+        for attempt in range(SEARCH_ATTEMPTS):
+            if attempt:
+                await asyncio.sleep(RETRY_DELAY_SECONDS / 2)
+            data = await self.run_query(SEARCH_QUERY, {"reviewQuery": review_query, "mineQuery": mine_query})
+            id_lists, missing = {}, ""
+            for key in ("toReview", "mine"):
+                ids = list(dict.fromkeys(n["id"] for n in data[key]["nodes"] if n and n.get("id")))
+                expected = min(data[key]["issueCount"], SEARCH_LIMIT)
+                if len(ids) < expected:
+                    missing = f"{len(ids)} of {expected}"
+                id_lists[key] = ids
+            if not missing:
+                return data, id_lists
+        raise PartialResultsError(f"GitHub search kept returning partial results ({missing})")
+
+    async def fetch_dashboard(self, settings: dict) -> dict:
+        data, id_lists = await self.search_ids(settings)
+        details = await self.fetch_details(list(dict.fromkeys(id_lists["toReview"] + id_lists["mine"])))
+
+        def parse_ids(key: str) -> list[dict]:
+            prs = [parse_pull_request(details[i]) for i in id_lists[key] if i in details]
+            return filter_pull_requests(prs, settings)
 
         return {
             "viewer": data["viewer"],
             "rate_limit": data["rateLimit"],
-            "to_review": parse_nodes("toReview"),
-            "mine": parse_nodes("mine"),
+            "to_review": parse_ids("toReview"),
+            "mine": parse_ids("mine"),
         }
 
     async def fetch_pr_states(self, ids: list[str]) -> dict[str, str]:
