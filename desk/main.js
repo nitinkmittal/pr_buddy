@@ -8,6 +8,7 @@ const SERVER = process.env.PR_BUDDY_URL || "http://localhost:8787";
 const SIZES = { icon: [112, 124], peek: [400, 124], card: [360, 600] };
 const RETRY_MS = 5000;
 const CHIRP = "/System/Library/Sounds/Tink.aiff";
+const OPEN_DASHBOARD_SCRIPT = path.join(__dirname, "open-dashboard.applescript");
 
 let win = null;
 let level = "icon";
@@ -70,6 +71,13 @@ function showOffline() {
   setTimeout(loadBuddy, RETRY_MS);
 }
 
+// Reuse an open dashboard tab in Chrome instead of opening a new one each time.
+function openDashboard(url = SERVER) {
+  execFile("osascript", [OPEN_DASHBOARD_SCRIPT, url, SERVER], error => {
+    if (error) shell.openExternal(url);
+  });
+}
+
 function playChirp() {
   execFile("afplay", [CHIRP], () => {});
 }
@@ -87,7 +95,7 @@ function checkNow() {
 
 function showMenu() {
   Menu.buildFromTemplate([
-    { label: "Open dashboard", click: () => shell.openExternal(SERVER) },
+    { label: "Open dashboard", click: () => openDashboard() },
     { label: "Check GitHub now", click: checkNow },
     { label: level === "card" ? "Shrink to icon" : "Show card", click: () => win.webContents.send("buddy-level", level === "card" ? "icon" : "card") },
     { type: "separator" },
@@ -98,7 +106,7 @@ function showMenu() {
 function handleMessage(_event, message) {
   switch (message?.type) {
     case "level": return resizeWindow(message.level);
-    case "open": return shell.openExternal(message.url);
+    case "open": return openDashboard(message.url);
     case "chirp": return playChirp();
     case "notify": return showNotification(message);
     case "drag-start":

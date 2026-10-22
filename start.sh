@@ -54,5 +54,6 @@ start_desk() {
 
 [ "$START_DESK" = 1 ] && start_desk
 if [ "$OPEN_BROWSER" = 1 ]; then
-  open -a "Google Chrome" "$URL" 2>/dev/null || open "$URL"
+  # Reuse an existing dashboard tab if one is open.
+  osascript desk/open-dashboard.applescript "$URL" "$URL" >/dev/null 2>&1 || open "$URL"
 fi
