@@ -62,12 +62,12 @@ Clicking the bot itself opens the dashboard on the tab you last used. Its face s
 changes it chirps, posts a macOS notification and pops a speech bubble out beside itself for a few seconds; the bubble's
 *Open PR* link goes straight to that PR.
 
-Right-click the bot for *Open dashboard*, *Check GitHub now*, *Show card* and *Quit*.
+Right-click the bot for *Open dashboard*, *Check GitHub now* and *Quit*. The bubble always opens towards the middle of
+the screen, so the bot stays put.
 
-The desk bot shows the dashboard in **its own window**. Opening it again brings that same window forward on the tab you came
-from, so you never pile up duplicate tabs. PR links in it open in your browser. `./start.sh` opens this window
-(with `--no-desk`, it opens the dashboard in Chrome instead). The bubble and card always open
-towards the middle of the screen, so the bot stays put.
+The desk bot shows the dashboard in **its own window**. Opening it again brings that same window forward, so you never
+pile up duplicate tabs. PR links in it open in your browser. `./start.sh` opens this window
+(with `--no-desk`, it opens the dashboard in Chrome instead).
 
 The desk bot is a tiny [Electron](https://www.electronjs.org/) shell in `desk/` that shows the same live page from the Docker
 server; it can't live inside Docker because containers can't draw on your Mac's screen. `./start.sh` installs it on first run
@@ -157,7 +157,7 @@ file. `certs/*.crt` is git-ignored.
 ```
  ┌─────────── Docker (pr-buddy) ───────────┐          ┌──────────── your Mac ─────────────┐
  │ poller ── GraphQL ──► GitHub            │          │ desk bot (desk/, Electron)        │
- │   │  search IDs, then fetch details     │   SSE    │   icon ⇄ card, macOS notifications│
+ │   │  search IDs, then fetch details     │   SSE    │   badges, bubble, notifications   │
  │   ├─ diff vs last snapshot → events     │ ───────► │                                   │
  │   └─ data/state.json, settings.json     │  :8787   │ dashboard in Chrome               │
  └─────────────────────────────────────────┘          └───────────────────────────────────┘
