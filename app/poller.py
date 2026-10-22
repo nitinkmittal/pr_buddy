@@ -77,8 +77,13 @@ class Poller:
             "token_configured": bool(get_token()),
             "polling": self.polling,
             "desk_connected": self.desk_clients > 0,
-            "theme": settings_store.load_settings()["theme"],
+            **self.build_display_settings(),
         }
+
+    @staticmethod
+    def build_display_settings() -> dict:
+        settings = settings_store.load_settings()
+        return {"theme": settings["theme"], "alert_settings": {k: settings[k] for k in settings_store.ALERT_KEYS}}
 
     def add_subscriber(self) -> asyncio.Queue:
         queue: asyncio.Queue = asyncio.Queue(maxsize=50)

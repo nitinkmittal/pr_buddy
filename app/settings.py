@@ -24,6 +24,11 @@ EVENT_TYPES = [
 ]
 
 THEMES = ["system", "night", "deepsea", "ember", "daylight", "meadow", "lilac"]
+# "chirp" is PR Buddy's own sound; the rest are macOS system sounds (/System/Library/Sounds).
+SOUNDS = ["chirp", "Basso", "Blow", "Bottle", "Frog", "Funk", "Glass", "Hero", "Morse", "Ping", "Pop", "Purr", "Sosumi", "Submarine", "Tink"]
+DEFAULT_SOUND = "Tink"
+# The bot and every open dashboard need these live, not just at startup.
+ALERT_KEYS = ("desktop_notifications", "sound", "sound_name", "quiet_hours")
 # Changing these doesn't need a fresh GitHub check.
 DISPLAY_ONLY_KEYS = {"theme"}
 
@@ -37,6 +42,7 @@ DEFAULT_SETTINGS = {
     "theme": "system",
     "desktop_notifications": True,
     "sound": True,
+    "sound_name": DEFAULT_SOUND,
     "quiet_hours": {"enabled": False, "start": "19:00", "end": "08:00"},
     "notify": {t: t not in ("review_request_cleared", "checks_passed") for t in EVENT_TYPES},
 }
@@ -93,6 +99,8 @@ def validate_settings(settings: dict) -> dict:
             raise SettingsError(f"{key} must be true or false.")
     if settings["theme"] not in THEMES:
         settings["theme"] = "system"
+    if settings["sound_name"] not in SOUNDS:
+        settings["sound_name"] = DEFAULT_SOUND
     settings["github_graphql_url"] = validate_graphql_url(settings["github_graphql_url"])
     quiet = settings["quiet_hours"]
     if not isinstance(quiet["enabled"], bool) or not all(isinstance(quiet[k], str) and TIME_PATTERN.match(quiet[k]) for k in ("start", "end")):

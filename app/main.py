@@ -100,7 +100,7 @@ async def get_state():
 
 @app.get("/api/settings")
 async def get_settings():
-    return {"settings": settings_store.load_settings(), "event_types": settings_store.EVENT_TYPES}
+    return {"settings": settings_store.load_settings(), "event_types": settings_store.EVENT_TYPES, "sounds": settings_store.SOUNDS}
 
 
 @app.put("/api/settings")

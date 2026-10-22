@@ -70,3 +70,11 @@ def test_pages_send_security_headers(client):
 def test_index_has_no_inline_scripts(client):
     html = client.get("/").text
     assert "<script>" not in html
+
+
+def test_sound_choice_is_validated_and_shared_live(client):
+    assert client.put("/api/settings", json={"sound_name": "Glass"}).status_code == 200
+    assert client.get("/api/state").json()["alert_settings"]["sound_name"] == "Glass"
+    client.put("/api/settings", json={"sound_name": "../../etc/passwd"})
+    assert client.get("/api/settings").json()["settings"]["sound_name"] == "Tink"
+    assert "chirp" in client.get("/api/settings").json()["sounds"]
