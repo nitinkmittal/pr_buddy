@@ -259,7 +259,8 @@ function connectStream() {
 async function openFloatingBuddy() {
   if (pipWindow) { pipWindow.focus(); return; }
   if (!("documentPictureInPicture" in window)) {
-    alert("The always-on-top window needs Chrome or Edge 116+ (Document Picture-in-Picture). Open http://localhost:8787 in Chrome.");
+    // No Document PiP (Safari/Firefox): a small popup works, but it won't stay on top.
+    window.open("/?mini", "pr-buddy-mini", "popup,width=340,height=560");
     return;
   }
   pipWindow = await documentPictureInPicture.requestWindow({ width: 340, height: 540 });
@@ -382,6 +383,11 @@ function bindUi() {
   document.addEventListener("click", () => { audioCtx ||= new AudioContext(); }, { once: true });
 }
 
+function applyMiniMode() {
+  if (new URLSearchParams(location.search).has("mini")) document.body.classList.add("pip", "mini");
+}
+
+applyMiniMode();
 bindUi();
 updateNotifyButton();
 loadSettings().catch(() => {});
