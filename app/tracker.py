@@ -85,6 +85,16 @@ def build_closed_events(removed: list[dict], states: dict[str, str]) -> list[dic
     return events
 
 
+def carry_unknown_mergeable(prev: list[dict], curr: list[dict]) -> list[dict]:
+    """GitHub reports UNKNOWN while recomputing mergeability; keep the last known value."""
+    before = index_by_id(prev)
+    for pr in curr:
+        old = before.get(pr["id"])
+        if pr["mergeable"] == "UNKNOWN" and old:
+            pr["mergeable"] = old["mergeable"]
+    return curr
+
+
 def resolve_pr_status(pr: dict) -> str:
     """Single headline status for one of the viewer's PRs."""
     if pr["is_draft"]:

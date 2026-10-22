@@ -2,6 +2,7 @@ from app.tracker import (
     build_closed_events,
     build_mine_events,
     build_review_list_events,
+    carry_unknown_mergeable,
     list_removed_prs,
     resolve_pr_status,
 )
@@ -78,3 +79,10 @@ def test_resolve_pr_status_priority():
     assert resolve_pr_status(build_pr(review_decision="APPROVED")) == "approved"
     assert resolve_pr_status(build_pr()) == "waiting_review"
     assert resolve_pr_status(build_pr(pending_reviewers=[])) == "open"
+
+
+def test_unknown_mergeable_keeps_previous_value():
+    prev = [build_pr(mergeable="CONFLICTING")]
+    curr = carry_unknown_mergeable(prev, [build_pr(mergeable="UNKNOWN")])
+    assert curr[0]["mergeable"] == "CONFLICTING"
+    assert build_mine_events(prev, curr, "me") == []

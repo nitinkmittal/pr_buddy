@@ -10,6 +10,7 @@ from . import settings as settings_store
 from .github import GitHubClient, GitHubError
 from .tracker import (
     build_closed_events,
+    carry_unknown_mergeable,
     build_mine_events,
     build_review_list_events,
     list_removed_prs,
@@ -19,6 +20,11 @@ from .tracker import (
 log = logging.getLogger("pr-buddy")
 STATE_PATH = settings_store.DATA_DIR / "state.json"
 MAX_EVENTS = 100
+
+
+def build_scope_key(settings: dict) -> str:
+    keys = ("include_team_requests", "include_drafts", "repo_include", "repo_exclude", "github_graphql_url")
+    return json.dumps([settings[k] for k in keys])
 
 
 def get_token() -> str:
@@ -88,9 +94,13 @@ class Poller:
     async def run_poll(self, client: GitHubClient, settings: dict) -> list[dict]:
         fresh = await client.fetch_dashboard(settings)
         viewer = fresh["viewer"]["login"]
+        fresh["scope"] = build_scope_key(settings)
+        for key in ("to_review", "mine"):
+            fresh[key] = carry_unknown_mergeable(self.snapshot.get(key, []), fresh[key])
         new_events: list[dict] = []
-        # First poll only sets a baseline so we don't flood with notifications.
-        if self.has_baseline and self.snapshot["viewer"] and self.snapshot["viewer"]["login"] == viewer:
+        # Diff only against a comparable baseline: same user and same filters, else just reset.
+        same_viewer = self.snapshot["viewer"] and self.snapshot["viewer"]["login"] == viewer
+        if self.has_baseline and same_viewer and self.snapshot.get("scope") == fresh["scope"]:
             new_events += build_review_list_events(self.snapshot["to_review"], fresh["to_review"])
             new_events += build_mine_events(self.snapshot["mine"], fresh["mine"], viewer)
             removed = list_removed_prs(self.snapshot["mine"], fresh["mine"])
