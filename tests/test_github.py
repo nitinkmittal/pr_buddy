@@ -1,0 +1,51 @@
+from app.github import build_search_queries, check_repo_allowed, parse_pull_request
+from app.settings import DEFAULT_SETTINGS, merge_settings, validate_settings
+
+
+def test_parse_pull_request_flattens_graphql_node():
+    node = {
+        "id": "X", "number": 7, "title": "Add thing", "url": "u", "isDraft": False,
+        "state": "OPEN", "createdAt": "c", "updatedAt": "u2",
+        "author": {"login": "alice", "avatarUrl": "a"},
+        "repository": {"nameWithOwner": "org/repo"},
+        "reviewDecision": "REVIEW_REQUIRED", "mergeable": "MERGEABLE", "totalCommentsCount": 4,
+        "commits": {"nodes": [{"commit": {"oid": "sha1", "statusCheckRollup": {"state": "SUCCESS"}}}]},
+        "reviewRequests": {"nodes": [
+            {"requestedReviewer": {"__typename": "User", "login": "bob"}},
+            {"requestedReviewer": {"__typename": "Team", "slug": "core"}},
+        ]},
+        "latestReviews": {"nodes": [{"author": {"login": "carol"}, "state": "COMMENTED", "submittedAt": "t"}]},
+    }
+    pr = parse_pull_request(node)
+    assert pr["repo"] == "org/repo"
+    assert pr["checks"] == "SUCCESS" and pr["head_sha"] == "sha1"
+    assert pr["pending_reviewers"] == ["bob", "team:core"]
+    assert pr["reviews"] == [{"author": "carol", "state": "COMMENTED", "submitted_at": "t"}]
+
+
+def test_parse_pull_request_handles_missing_commit_and_author():
+    node = {"id": "X", "number": 1, "title": "t", "url": "u", "repository": {"nameWithOwner": "o/r"},
+            "author": None, "commits": {"nodes": []}}
+    pr = parse_pull_request(node)
+    assert pr["author"] == "ghost" and pr["checks"] is None and pr["head_sha"] is None
+
+
+def test_repo_filters():
+    assert check_repo_allowed("Org/Repo", [], [])
+    assert check_repo_allowed("org/repo", ["org/*"], [])
+    assert not check_repo_allowed("other/repo", ["org/*"], [])
+    assert not check_repo_allowed("org/sandbox", ["org/*"], ["org/sandbox"])
+
+
+def test_search_queries_follow_settings():
+    settings = dict(DEFAULT_SETTINGS, include_team_requests=False, include_drafts=False)
+    review, mine = build_search_queries(settings)
+    assert "user-review-requested:@me" in review and "draft:false" in review
+    assert "author:@me" in mine
+
+
+def test_settings_merge_ignores_unknown_and_clamps_interval():
+    merged = validate_settings(merge_settings(DEFAULT_SETTINGS, {"poll_interval_seconds": 1, "bogus": 1, "notify": {"approved": False}}))
+    assert merged["poll_interval_seconds"] == 20
+    assert "bogus" not in merged
+    assert merged["notify"]["approved"] is False and merged["notify"]["review_requested"] is True
