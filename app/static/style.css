@@ -210,6 +210,18 @@ body.pip .bot-badge { top: 10px; right: -4px; }
 body.pip .bubble { text-align: left; }
 body.pip .bubble::before { top: 50%; left: -7px; translate: 0 -50%; border: 7px solid transparent; border-left: 0; border-right-color: var(--surface-2); }
 body.pip .buddy-lists { display: block; overflow-y: auto; }
+.buddy-tools { display: none; gap: 8px; }
+.buddy-tools button { flex: 1; }
+body.pip .buddy-tools { display: flex; margin-top: auto; }
+body.pip[data-level="card"] .bot-wrap { cursor: pointer; }
+
+/* Icon level: only the bot, scaled to the tiny window */
+body.pip[data-level="icon"] .buddy { padding: 6px; gap: 0; justify-content: center; align-items: center; cursor: pointer; }
+body.pip[data-level="icon"] .buddy > :not(.buddy-top),
+body.pip[data-level="icon"] .bubble { display: none; }
+body.pip[data-level="icon"] .bot-wrap { width: min(80vw, 72vh); }
+body.pip[data-level="icon"] .bot { width: 100%; height: auto; }
+body.pip[data-level="icon"] .bot-badge { top: 10%; right: -2%; }
 body.mini .topbar, body.mini .banner, body.mini .workspace, body.mini .facets { display: none !important; }
 body.mini .layout { display: block; padding: 0; }
 body.mini .sidebar { position: static; max-height: none; }

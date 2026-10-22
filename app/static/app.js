@@ -31,6 +31,7 @@ const MOUTHS = {
   sleepy: "M54 72 Q60 74 66 72",
 };
 const BUBBLE_MS = 7000;
+const FLOAT_SIZES = { icon: { width: 150, height: 170 }, card: { width: 340, height: 580 } };
 const QUOTA_WARN_AT = 500;
 const FACET_PREVIEW = 6;
 const THEME_KEY = "pr-buddy-theme";
@@ -54,10 +55,14 @@ let bubbleQueue = [];
 let bubbleTimer = null;
 let pipWindow = null;
 let audioCtx = null;
+let floatLevel = "icon";
+const miniMode = new URLSearchParams(location.search).has("mini");
 let ui = loadUiState();
 
 const findEl = (sel, root = document) => root.querySelector(sel);
 const buddyEl = findEl("#buddy");
+// #buddy moves between documents (page <-> PiP), so never look its children up via `document`.
+const findInBuddy = sel => buddyEl.querySelector(sel);
 const homeEl = findEl("#buddy-home");
 
 /* Helpers */
@@ -394,16 +399,19 @@ function renderBuddy(s) {
   const mood = resolveMood(s);
   buddyEl.dataset.mood = mood;
   findEl(".mouth", buddyEl).setAttribute("d", MOUTHS[mood]);
-  const badge = findEl("#bot-badge");
+  const badge = findInBuddy("#bot-badge");
   badge.hidden = !s.to_review.length;
   badge.textContent = s.to_review.length;
-  findEl("#count-review").textContent = s.to_review.length;
-  findEl("#count-attention").textContent = countAttention(s);
-  findEl("#count-mine").textContent = s.mine.length;
-  renderMiniList(findEl("#mini-review"), s.to_review.slice(0, 8), "review", "Nothing to review 🙌");
+  findInBuddy("#count-review").textContent = s.to_review.length;
+  findInBuddy("#count-attention").textContent = countAttention(s);
+  findInBuddy("#count-mine").textContent = s.mine.length;
+  renderMiniList(findInBuddy("#mini-review"), s.to_review.slice(0, 8), "review", "Nothing to review 🙌");
   const sortedMine = [...s.mine].sort((a, b) => ATTENTION_STATUSES.has(b.status) - ATTENTION_STATUSES.has(a.status));
-  renderMiniList(findEl("#mini-mine"), sortedMine.slice(0, 8), "mine", "No open PRs");
+  renderMiniList(findInBuddy("#mini-mine"), sortedMine.slice(0, 8), "mine", "No open PRs");
   if (!bubbleTimer) showBubble(buildIdleMessage(s));
+  const iconHint = checkFloating() && floatLevel === "icon";
+  buddyEl.title = iconHint ? `${buildIdleMessage(s)}\nClick to expand` : "";
+  findInBuddy(".bot-wrap").title = checkFloating() && floatLevel === "card" ? "Open the full dashboard" : "";
 }
 
 function renderQuota(s) {
@@ -447,8 +455,8 @@ function renderAll() {
 /* Bubble, sound, notifications */
 
 function showBubble(text, url) {
-  findEl("#bubble-text").textContent = text;
-  const link = findEl("#bubble-link");
+  findInBuddy("#bubble-text").textContent = text;
+  const link = findInBuddy("#bubble-link");
   link.hidden = !url;
   if (url) link.href = url;
 }
@@ -521,16 +529,46 @@ function connectStream() {
   source.onerror = () => { findEl("#poll-status").textContent = "Reconnecting to PR Buddy…"; };
 }
 
-/* Floating window */
+/* Floating window: icon -> card -> dashboard */
+
+function checkFloating() {
+  return Boolean(pipWindow) || miniMode;
+}
+
+function setFloatLevel(level) {
+  floatLevel = level;
+  const win = pipWindow || (miniMode ? window : null);
+  if (!win) return;
+  win.document.body.dataset.level = level;
+  const { width, height } = FLOAT_SIZES[level];
+  try { win.resizeTo(width, height); } catch { /* resizing needs a click; layout still adapts */ }
+  if (state) renderBuddy(state);
+}
+
+function openDashboard() {
+  // Bring the dashboard tab forward and tuck the floating bot back into its icon.
+  window.focus();
+  if (miniMode) window.opener?.focus();
+  setFloatLevel("icon");
+}
+
+function handleFloatingClick(e) {
+  if (!checkFloating()) return;
+  if (floatLevel === "icon") { e.preventDefault(); setFloatLevel("card"); return; }
+  const action = e.target.closest("[data-float]")?.dataset.float;
+  if (action === "icon") setFloatLevel("icon");
+  else if (action === "dashboard" || e.target.closest(".bot-wrap")) openDashboard();
+}
 
 async function openFloatingBuddy() {
   if (pipWindow) { pipWindow.focus(); return; }
   if (!("documentPictureInPicture" in window)) {
     // No Document PiP (Safari/Firefox): a small popup works, but it won't stay on top.
-    window.open("/?mini", "pr-buddy-mini", "popup,width=340,height=560");
+    const { width, height } = FLOAT_SIZES.icon;
+    window.open("/?mini", "pr-buddy-mini", `popup,width=${width},height=${height}`);
     return;
   }
-  pipWindow = await documentPictureInPicture.requestWindow({ width: 340, height: 540 });
+  pipWindow = await documentPictureInPicture.requestWindow(FLOAT_SIZES.icon);
   const doc = pipWindow.document;
   document.querySelectorAll('link[rel="stylesheet"]').forEach(el => {
     const link = doc.createElement("link");
@@ -543,10 +581,13 @@ async function openFloatingBuddy() {
   doc.body.classList.add("pip");
   doc.body.append(buddyEl);
   homeEl.classList.add("away");
+  setFloatLevel("icon");
   pipWindow.addEventListener("pagehide", () => {
     homeEl.append(buddyEl);
     homeEl.classList.remove("away");
     pipWindow = null;
+    floatLevel = "icon";
+    if (state) renderBuddy(state);
   });
 }
 
@@ -723,6 +764,7 @@ function bindFilterControls() {
 
 function bindUi() {
   findEl("#btn-float").addEventListener("click", openFloatingBuddy);
+  buddyEl.addEventListener("click", handleFloatingClick);
   findEl("#btn-notify").addEventListener("click", requestNotifications);
   findEl("#btn-refresh").addEventListener("click", () => fetch("/api/refresh", { method: "POST" }));
   findEl("#btn-clear").addEventListener("click", () => fetch("/api/events/clear", { method: "POST" }));
@@ -749,9 +791,9 @@ function bindUi() {
   });
   document.querySelectorAll("[data-tab]").forEach(btn => btn.addEventListener("click", () => selectTab(btn.dataset.tab)));
   document.querySelectorAll("[data-jump]").forEach(btn => btn.addEventListener("click", () => {
-    window.focus();
     selectTab(btn.dataset.jump);
-    findEl(".workspace").scrollIntoView({ behavior: "smooth" });
+    if (checkFloating()) openDashboard();
+    else findEl(".workspace").scrollIntoView({ behavior: "smooth" });
   }));
   bindFilterControls();
   // Unlock audio on first interaction so chirps can play later.
@@ -759,7 +801,9 @@ function bindUi() {
 }
 
 function applyMiniMode() {
-  if (new URLSearchParams(location.search).has("mini")) document.body.classList.add("pip", "mini");
+  if (!miniMode) return;
+  document.body.classList.add("pip", "mini");
+  document.body.dataset.level = floatLevel;
 }
 
 function collapseFacetsOnSmallScreens() {
