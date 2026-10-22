@@ -7,7 +7,7 @@ const { checkSameOrigin, checkWebUrl, parseUrl } = require("./urls");
 
 const SERVER = process.env.PR_BUDDY_URL || "http://localhost:8787";
 const SERVER_ORIGIN = new URL(SERVER).origin;
-const DASHBOARD_TABS = new Set(["review", "mine", "activity"]);
+const DASHBOARD_TABS = new Set(["review", "reviewed", "mine", "activity"]);
 const SIZES = { icon: [112, 124], peek: [400, 124], card: [360, 600] };
 const RETRY_MS = 5000;
 const CHIRP = "/System/Library/Sounds/Tink.aiff";

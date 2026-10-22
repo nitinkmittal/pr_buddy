@@ -100,13 +100,20 @@ Each PR shows its status in four columns, so you rarely need to open it:
 
 ## Finding PRs
 
-The page has three tabs: **To review**, **My PRs** and **Activity** (a log of every update).
+The page has four tabs:
+
+- **To review**: open PRs waiting on your review right now (the bot's badge counts these).
+- **Reviewed**: open PRs you've already reviewed that aren't waiting on you. GitHub removes your review request once you
+  review, so without this tab they'd disappear. You get an alert when the author pushes new commits after your review, and
+  the PR moves back to *To review* if they re-request you.
+- **My PRs**: PRs you opened.
+- **Activity**: a log of every update.
 
 - **Search** title, repo, author or `#number`. Press `/` to jump to the search box.
 - **Repositories / Authors** in the sidebar: tick one or more. Counts update as you filter, and the shading shows each one's share.
 - **Date**: *Updated* or *Opened*, in the last 24 hours / 7 days / 30 days, more than 7 days ago, or between two dates.
 - **Status** (My PRs): needs me, awaiting review, ready to merge, needs fixing, draft.
-- **Hide bots** (To review) hides Dependabot and other bot PRs.
+- **Hide bots** (To review, Reviewed) hides Dependabot and other bot PRs.
 - **Sort**: recently updated, waiting longest, newest, smallest first, repository.
 
 Each active filter shows as a removable chip above the list. Filters and the selected tab are remembered per tab in this browser.

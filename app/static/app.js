@@ -144,9 +144,15 @@ function updateFilters(patch) {
 
 /* Filtering */
 
+// Tabs listing other people's PRs (as opposed to mine or the activity log).
+function checkReviewerTab(tab) {
+  return tab === "review" || tab === "reviewed";
+}
+
 function getTabItems(tab) {
   if (!state) return [];
   if (tab === "review") return state.to_review;
+  if (tab === "reviewed") return state.reviewed || [];
   if (tab === "mine") return state.mine;
   return state.events.map(e => ({ ...e.pr, event: e, created_at: e.at, updated_at: e.at, is_bot: false }));
 }
@@ -179,7 +185,7 @@ function checkItemMatch(item, f, tab, skip) {
   }
   if (skip !== "repos" && f.repos.length && !f.repos.includes(item.repo)) return false;
   if (skip !== "authors" && f.authors.length && !f.authors.includes(item.author)) return false;
-  if (tab === "review" && f.hideBots && item.is_bot) return false;
+  if (checkReviewerTab(tab) && f.hideBots && item.is_bot) return false;
   if (!checkDateMatch(tab === "activity" ? item.created_at : item[f.dateField], f)) return false;
   return tab !== "mine" || checkStatusMatch(item, f.status);
 }
@@ -423,7 +429,7 @@ function syncFilterControls(f) {
   findEl("#f-status").hidden = ui.tab !== "mine";
   findEl("#f-sort").hidden = ui.tab === "activity";
   findEl("#f-date-field").hidden = ui.tab === "activity";
-  findEl("#f-hide-bots").closest("label").hidden = ui.tab !== "review";
+  findEl("#f-hide-bots").closest("label").hidden = !checkReviewerTab(ui.tab);
   findEl("#facet-authors-box").hidden = ui.tab === "mine";
 }
 
@@ -438,7 +444,7 @@ function describeActiveFilters(f) {
     chips.push(["date", `${field} ${range}`]);
   }
   if (ui.tab === "mine" && f.status !== "all") chips.push(["status", STATUS_FILTER_LABELS[f.status]]);
-  if (ui.tab === "review" && f.hideBots) chips.push(["bots", "Bots hidden"]);
+  if (checkReviewerTab(ui.tab) && f.hideBots) chips.push(["bots", "Bots hidden"]);
   return chips;
 }
 
@@ -470,6 +476,7 @@ function removeFilter(key) {
 function renderEmptyState(total) {
   const messages = {
     review: ["Your review queue is empty", "New review requests will show up here, and the bot will tell you."],
+    reviewed: ["Nothing you've reviewed is still open", "PRs you review move here until they're merged, closed or need you again."],
     mine: ["You have no open PRs", "PRs you open will show up here with their review and CI status."],
     activity: ["No activity yet", "Approvals, comments, CI results and new requests get logged here as they happen."],
   };
@@ -488,6 +495,7 @@ function renderWorkspace() {
   document.querySelectorAll("[data-tab]").forEach(btn => btn.setAttribute("aria-selected", String(btn.dataset.tab === tab)));
   findEl("#tab-count-review").textContent = state.to_review.length;
   findEl("#tab-count-mine").textContent = state.mine.length;
+  findEl("#tab-count-reviewed").textContent = (state.reviewed || []).length;
   findEl("#tab-count-activity").textContent = state.events.length;
 
   syncFilterControls(f);
@@ -1075,7 +1083,7 @@ function bindDeskDrag() {
 
 function applyTabFromUrl() {
   const tab = new URLSearchParams(location.search).get("tab");
-  if (["review", "mine", "activity"].includes(tab)) { ui.tab = tab; saveUiState(); }
+  if (["review", "reviewed", "mine", "activity"].includes(tab)) { ui.tab = tab; saveUiState(); }
 }
 
 function collapseFacetsOnSmallScreens() {
