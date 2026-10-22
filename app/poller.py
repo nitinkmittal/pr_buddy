@@ -34,6 +34,7 @@ class Poller:
         self.last_poll: str | None = None
         self.error: str | None = None
         self.has_baseline = False
+        self.polling = False
         self.load_state()
 
     def load_state(self):
@@ -64,6 +65,7 @@ class Poller:
             "last_poll": self.last_poll,
             "error": self.error,
             "token_configured": bool(get_token()),
+            "polling": self.polling,
         }
 
     def add_subscriber(self) -> asyncio.Queue:
@@ -116,6 +118,8 @@ class Poller:
                     if client:
                         await client.close()
                     client, client_key = GitHubClient(token, settings["github_graphql_url"]), key
+                self.polling = True
+                self.broadcast({"type": "state", "state": self.build_public_state()})
                 try:
                     new_events = await self.run_poll(client, settings)
                     self.error = None
@@ -126,6 +130,8 @@ class Poller:
                 except (GitHubError, httpx.HTTPError, KeyError, ValueError) as exc:
                     log.warning("poll failed: %s", exc)
                     self.error = str(exc) or exc.__class__.__name__
+                finally:
+                    self.polling = False
             self.broadcast({"type": "state", "state": self.build_public_state()})
             try:
                 await asyncio.wait_for(self.wake.wait(), timeout=settings["poll_interval_seconds"])

@@ -158,7 +158,7 @@ function renderBuddy(s) {
 
 function renderStatus(s) {
   const who = s.viewer ? `@${s.viewer.login}` : "";
-  const when = s.last_poll ? `checked ${formatRelativeTime(s.last_poll)}` : "waiting for first check";
+  const when = s.polling ? "checking GitHub…" : (s.last_poll ? `checked ${formatRelativeTime(s.last_poll)}` : "waiting for first check");
   const rate = s.rate_limit ? ` · ${s.rate_limit.remaining} API pts left` : "";
   findEl("#poll-status").textContent = [who, when].filter(Boolean).join(" · ") + rate;
   const banner = findEl("#error-banner");
