@@ -47,7 +47,26 @@ open (pinning it helps). In Safari or Firefox, **Float bot** opens a compact pop
 | 😴 sleepy | Quiet hours |
 
 The speech bubble cycles through new updates (each links to its PR), then returns to a summary.
-The page also keeps an **Activity** log and shows the review count in the tab title, e.g. `(3) PR Buddy`.
+The tab title shows the review count too, e.g. `(3) PR Buddy`.
+
+## Finding PRs
+
+The page has three tabs: **To review**, **My PRs** and **Activity** (a log of every update).
+
+- **Search** title, repo, author or `#number`. Press `/` to jump to the search box.
+- **Repositories / Authors** in the sidebar: tick one or more. Counts update as you filter, and the shading shows each one's share.
+- **Date**: *Updated* or *Opened*, in the last 24 hours / 7 days / 30 days, more than 7 days ago, or between two dates.
+- **Status** (My PRs): needs me, awaiting review, ready to merge, needs fixing, draft.
+- **Hide bots** (To review) hides Dependabot and other bot PRs.
+- **Sort**: recently updated, waiting longest, newest, smallest first, repository.
+
+Each active filter shows as a removable chip above the list. Filters and the selected tab are remembered per tab in this browser.
+These filters only change what you see. To stop alerts from a repo, use *Settings → Repositories to watch*.
+
+## Themes
+
+Click **◐ Theme** to choose *Match system* or one of six palettes:
+dark *Night shift*, *Deep sea*, *Ember*; light *Daylight*, *Meadow*, *Lilac*. The bot and the floating window follow the theme.
 
 ## Settings
 
@@ -55,7 +74,7 @@ Click **⚙ Settings** in the UI. Changes apply immediately and are saved to `da
 
 | Setting | Default | Notes |
 | --- | --- | --- |
-| Poll interval | 60 s | Minimum 20 s. Each poll costs ~3 of your 5,000 GraphQL points/hour. |
+| Check every | 60 s | Minimum 20 s. Each check costs ~3 of the 5,000 GraphQL points GitHub gives a token per hour (~180/hour at 60 s), so you'll never come close unless other tools share the token. A warning appears in the header if fewer than 500 are left; Settings shows the exact budget. |
 | Include team review requests | on | Off = only requests sent to you personally (`user-review-requested:@me`) |
 | Include drafts in review queue | off | |
 | Only include / Exclude repos | empty | Glob patterns, one per line: `my-org/*`, `owner/repo` |
