@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import settings as settings_store
@@ -13,6 +13,8 @@ from .poller import Poller
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 STATIC_DIR = Path(__file__).parent / "static"
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "[::1]"}
+SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 poller: Poller | None = None
 
 
@@ -27,6 +29,29 @@ async def run_lifespan(app: FastAPI):
 
 app = FastAPI(title="PR Buddy", lifespan=run_lifespan)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+def get_hostname(value: str) -> str:
+    """'localhost:8787' -> 'localhost'; also handles '[::1]:8787'."""
+    return value.rsplit(":", 1)[0] if value.count(":") == 1 or value.startswith("[") else value
+
+
+def check_request_allowed(request: Request) -> bool:
+    # Rejecting other Host names blocks DNS-rebinding sites from reading or changing anything.
+    if get_hostname(request.headers.get("host", "")) not in LOCAL_HOSTS:
+        return False
+    # Changes must come from our own pages (or non-browser clients, which send no Origin).
+    origin = request.headers.get("origin")
+    if request.method not in SAFE_METHODS and origin:
+        return get_hostname(origin.split("://", 1)[-1]) in LOCAL_HOSTS
+    return True
+
+
+@app.middleware("http")
+async def reject_foreign_requests(request: Request, call_next):
+    if not check_request_allowed(request):
+        return PlainTextResponse("Forbidden", status_code=403)
+    return await call_next(request)
 
 
 @app.middleware("http")
@@ -67,7 +92,6 @@ async def update_settings(request: Request):
     # Push display changes (e.g. theme) to every open view right away.
     poller.broadcast({"type": "state", "state": poller.build_public_state()})
     return {"settings": saved}
-
 
 
 @app.post("/api/refresh")
