@@ -228,13 +228,17 @@ function summarizeReviews(pr) {
     const who = r.is_team ? `${r.login} team` : (r.login === viewer ? "You" : r.login);
     return `${who} ${REVIEW_VERBS[r.state]}`;
   }).join("\n") || "Nobody has been asked to review";
-  if (pr.review_decision === "CHANGES_REQUESTED" || count("CHANGES_REQUESTED")) return ["bad", "✕", "Changes requested", tip];
-  if (pr.review_decision === "APPROVED") return ["ok", "✓", approvals > 1 ? `${approvals} approvals` : "Approved", tip];
+  const unresolved = countUnresolved(pr);
+  const tipWithThreads = unresolved ? `${tip}\n${unresolved} unresolved conversation${unresolved > 1 ? "s" : ""}` : tip;
+  if (pr.review_decision === "CHANGES_REQUESTED" || count("CHANGES_REQUESTED")) return ["bad", "✕", "Changes requested", tipWithThreads];
+  if (pr.review_decision === "APPROVED") return ["ok", "✓", approvals > 1 ? `${approvals} approvals` : "Approved", tipWithThreads];
+  // Reviewers often ask for changes in comments without formally requesting them.
+  if (unresolved) return ["warn", "💬", `${unresolved} unresolved`, tipWithThreads];
   // Branch protection wants more approvals than it has.
   if (approvals && pr.review_decision === "REVIEW_REQUIRED") return ["warn", "✓", approvals > 1 ? `${approvals} approvals` : "1 approval", `${tip}\nMore approvals required`];
   if (approvals) return ["ok", "✓", "Approved", tip];
   if (count("PENDING")) return ["warn", "◷", "Awaiting review", tip];
-  if (count("COMMENTED")) return ["info", "”", "Commented", tip];
+  if (count("COMMENTED")) return ["info", "💬", "Commented", tip];
   return ["muted", "–", "No reviewers", tip];
 }
 
@@ -259,11 +263,15 @@ function summarizeState(pr, reviews, checks) {
   const opened = `Opened ${new Date(pr.created_at).toLocaleDateString()}`;
   if (pr.is_draft) return ["muted", "✎", "Draft", opened];
   if (pr.mergeable === "CONFLICTING") return ["bad", "!", "Conflicts", "Has merge conflicts with the base branch"];
-  if (reviews[0] === "ok" && checks[0] !== "bad" && checks[0] !== "warn" && pr.mergeable === "MERGEABLE") {
+  if (reviews[0] === "ok" && checks[0] !== "bad" && checks[0] !== "warn" && pr.mergeable === "MERGEABLE" && !countUnresolved(pr)) {
     return ["ok", "✓", "Ready to merge", "Approved, checks passing, no conflicts"];
   }
   const age = Math.floor(getAgeDays(pr.created_at));
   return [age > 14 ? "bad" : age > 2 ? "warn" : "muted", "●", age > 2 ? `Open ${age}d` : "Open", opened];
+}
+
+function countUnresolved(pr) {
+  return Object.values(pr.unresolved_threads || {}).reduce((sum, n) => sum + n, 0);
 }
 
 function sortReviewers(reviewers) {
@@ -288,7 +296,7 @@ function renderReviewerAvatars(pr) {
   return `<span class="rv-stack" aria-hidden="true">${shown.join("")}</span>`;
 }
 
-const REVIEW_ICONS = { APPROVED: "✓", CHANGES_REQUESTED: "✕", COMMENTED: "”" };
+const REVIEW_ICONS = { APPROVED: "✓", CHANGES_REQUESTED: "✕", COMMENTED: "💬" };
 const REVIEW_TONES = { APPROVED: "ok", CHANGES_REQUESTED: "bad", COMMENTED: "info" };
 
 // Names of people who've reviewed (with their verdict), then who it's still waiting on.
@@ -296,13 +304,25 @@ function renderReviewerNames(pr) {
   const viewer = state?.viewer?.login;
   const nameOf = r => (r.is_team ? `${r.login} team` : r.login === viewer ? "you" : r.login);
   const reviewers = sortReviewers(pr.reviewers || []);
+  const threads = pr.unresolved_threads || {};
+  const openCount = login => (threads[login] ? ` (${threads[login]} unresolved)` : "");
   const done = reviewers.filter(r => r.state !== "PENDING");
   const waiting = reviewers.filter(r => r.state === "PENDING");
-  const parts = done.map(r => `<span class="st-${REVIEW_TONES[r.state]}">${REVIEW_ICONS[r.state]} ${escapeHtml(nameOf(r))}</span>`);
-  if (waiting.length) {
-    parts.push(done.length
-      ? `<span class="st-muted">+${waiting.length} waiting</span>`
-      : `<span class="st-muted">waiting on ${escapeHtml(waiting.map(nameOf).join(", "))}</span>`);
+  const parts = done.map(r => `<span class="st-${REVIEW_TONES[r.state]}">${REVIEW_ICONS[r.state]} ${escapeHtml(nameOf(r))}${openCount(r.login)}</span>`);
+  // Re-requested reviewers who still have open conversations: one entry, not "commented" plus "waiting".
+  waiting.filter(r => threads[r.login]).forEach(r => {
+    parts.push(`<span class="st-warn">💬 ${escapeHtml(nameOf(r))} (${threads[r.login]} unresolved, re-review requested)</span>`);
+  });
+  // People with open conversations who aren't reviewers at all (e.g. bots, drive-by commenters).
+  const known = new Set(reviewers.map(r => r.login));
+  Object.entries(threads).filter(([login]) => !known.has(login)).forEach(([login, n]) => {
+    parts.push(`<span class="st-warn">💬 ${escapeHtml(login === viewer ? "you" : login)} (${n} unresolved)</span>`);
+  });
+  const stillWaiting = waiting.filter(r => !threads[r.login]);
+  if (stillWaiting.length) {
+    parts.push(parts.length
+      ? `<span class="st-muted">+${stillWaiting.length} waiting</span>`
+      : `<span class="st-muted">waiting on ${escapeHtml(stillWaiting.map(nameOf).join(", "))}</span>`);
   }
   return parts.length ? `<span class="rv-names">${parts.join(", ")}</span>` : "";
 }
@@ -317,7 +337,7 @@ function renderPrRow(pr, kind) {
   const checks = summarizeChecks(pr);
   return `<li class="pr-row">
     <img class="avatar" src="${escapeHtml(getSafeUrl(pr.author_avatar))}" alt="" loading="lazy">
-    <div><a class="pr-title" href="${escapeHtml(getSafeUrl(pr.url))}" target="_blank" rel="noopener">${escapeHtml(pr.title)}<span class="num">#${escapeHtml(pr.number)}</span></a>
+    <div><a class="pr-title" href="${escapeHtml(getSafeUrl(pr.url))}" target="_blank" rel="noopener" title="${escapeHtml(pr.title)}"><span class="pr-title-text">${escapeHtml(pr.title)}</span><span class="num">#${escapeHtml(pr.number)}</span></a>
       <div class="pr-meta">${meta.join("")}</div></div>
     <div class="pr-status">
       <span class="cell cell-reviews" title="${escapeHtml(reviews[3])}">
@@ -932,7 +952,11 @@ function bindUi() {
   buddyEl.addEventListener("click", handleFloatingClick);
   findEl("#btn-notify").addEventListener("click", requestNotifications);
   findEl("#btn-refresh").addEventListener("click", () => fetch("/api/refresh", { method: "POST" }));
-  findEl("#btn-clear").addEventListener("click", () => fetch("/api/events/clear", { method: "POST" }));
+  findEl("#btn-clear").addEventListener("click", () => {
+    // It sits next to "Clear filters" and can't be undone, so ask first.
+    const n = state?.events.length || 0;
+    if (confirm(`Delete all ${n} activity entries? This can't be undone.`)) fetch("/api/events/clear", { method: "POST" });
+  });
   findEl("#btn-theme").addEventListener("click", e => { e.stopPropagation(); toggleThemePicker(); });
   findEl("#theme-pop").addEventListener("click", e => {
     const opt = e.target.closest("[data-theme-id]");

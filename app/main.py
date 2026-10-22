@@ -127,6 +127,7 @@ async def trigger_refresh():
 
 @app.post("/api/events/clear")
 async def clear_events():
+    logging.getLogger("pr-buddy").info("activity cleared (%d entries)", len(poller.events))
     poller.events = []
     poller.save_state()
     poller.broadcast({"type": "state", "state": poller.build_public_state()})

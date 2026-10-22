@@ -65,7 +65,6 @@ select { cursor: pointer; }
 .layout {
   display: grid; gap: 24px; padding: 20px 24px 48px; align-items: start;
   grid-template-columns: 300px minmax(0, 1fr);
-  max-width: 1440px; margin: 0 auto;
 }
 .sidebar { display: flex; flex-direction: column; gap: 16px; position: sticky; top: 72px; max-height: calc(100vh - 88px); overflow-y: auto; scrollbar-width: thin; }
 @media (max-width: 860px) {
@@ -174,9 +173,11 @@ select { cursor: pointer; }
 }
 .pr-row:hover { background: color-mix(in srgb, var(--surface-2) 45%, transparent); }
 .avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--surface-2); display: block; }
-.pr-title { font-weight: 600; text-decoration: none; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14.5px; }
+/* Only the title text truncates, so the PR number is always visible. */
+.pr-title { font-weight: 600; text-decoration: none; display: flex; min-width: 0; font-size: 14.5px; white-space: nowrap; }
+.pr-title-text { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .pr-title:hover { color: var(--accent); }
-.pr-title .num { color: var(--muted); font-weight: 500; margin-left: 4px; }
+.pr-title .num { color: var(--muted); font-weight: 500; margin-left: 5px; flex: none; }
 .pr-meta { color: var(--muted); font-size: 12.5px; display: flex; flex-wrap: wrap; gap: 2px 12px; overflow-wrap: anywhere; margin-top: 2px; }
 .repo-tag { color: var(--text); font-weight: 500; }
 .bot-tag { font-size: 10.5px; border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; margin-left: 4px; }
