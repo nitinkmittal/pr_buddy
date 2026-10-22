@@ -69,8 +69,12 @@ start_server() {
 start_desk() {
   command -v npm >/dev/null || fail "Node.js isn't installed, so the desk bot can't run. Install it with: brew install node"
   [ -f desk/node_modules/electron/path.txt ] || desk/install.sh >tmp/desk-install.log 2>&1 || fail "Couldn't install the desk bot. Details: tmp/desk-install.log"
-  # Restart so the bot picks up the current port and code.
+  # Restart so the bot picks up the current port and code; wait so the new one isn't refused as a second instance.
   pkill -f "$PWD/desk/node_modules/electron" 2>/dev/null || true
+  for _ in $(seq 1 10); do
+    pgrep -f "$PWD/desk/node_modules/electron" >/dev/null || break
+    sleep 0.5
+  done
   local flags=()
   [ "$OPEN_DASHBOARD" = 1 ] && flags+=(--show-dashboard)
   # Electron rejects some Node flags (e.g. --use-system-ca), so don't pass NODE_OPTIONS through.

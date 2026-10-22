@@ -12,12 +12,15 @@ const SIZES = { icon: [112, 124], peek: [400, 124], card: [360, 600] };
 const RETRY_MS = 5000;
 const CHIRP = "/System/Library/Sounds/Tink.aiff";
 const DASHBOARD_SIZE = { width: 1320, height: 900 };
+const REPO_ROOT = path.join(__dirname, "..");
+const STOP_TIMEOUT_MS = 20000;
 
 let win = null;
 let dashboard = null;
 let level = "icon";
 let side = "left"; // where the bubble/card opens relative to the bot
 let drag = null;
+let stopping = false;
 
 const getPositionFile = () => path.join(app.getPath("userData"), "position.json");
 
@@ -131,13 +134,23 @@ function checkNow() {
   net.request({ method: "POST", url: `${SERVER}/api/refresh` }).on("error", () => {}).end();
 }
 
+// Quitting from the menu or ⌘Q also stops the Docker server, so nothing keeps polling GitHub in the background.
+// Other exits (start.sh restarts, stop.sh) leave the server to those scripts.
+function stopServerAndExit() {
+  if (stopping) return;
+  stopping = true;
+  const finish = () => app.exit(0);
+  const timer = setTimeout(finish, STOP_TIMEOUT_MS);
+  execFile("docker", ["compose", "stop"], { cwd: REPO_ROOT }, () => { clearTimeout(timer); finish(); });
+}
+
 function showMenu() {
   Menu.buildFromTemplate([
     { label: "Open dashboard", click: () => openDashboard() },
     { label: "Check GitHub now", click: checkNow },
     { label: level === "card" ? "Shrink to icon" : "Show card", click: () => win.webContents.send("buddy-level", level === "card" ? "icon" : "card") },
     { type: "separator" },
-    { label: "Quit PR Buddy", role: "quit" },
+    { label: "Quit PR Buddy", click: stopServerAndExit },
   ]).popup({ window: win });
 }
 
@@ -219,10 +232,17 @@ if (!app.requestSingleInstanceLock()) {
   app.dock?.hide();
   ipcMain.on("buddy", handleMessage);
   app.whenReady().then(() => {
+    // Shown while the dashboard is open; ⌘Q here quits everything, Edit gives copy/paste in the search box.
+    Menu.setApplicationMenu(Menu.buildFromTemplate([
+      { label: "PR Buddy", submenu: [{ label: "Quit PR Buddy", accelerator: "CmdOrCtrl+Q", click: stopServerAndExit }] },
+      { role: "editMenu" },
+      { role: "windowMenu" },
+    ]));
     // The pages need no camera, mic, location etc.; only allow notifications.
     session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => callback(permission === "notifications"));
     session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === "notifications");
     createWindow();
   });
   app.on("window-all-closed", () => app.quit());
+
 }
