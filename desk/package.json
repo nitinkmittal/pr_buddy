@@ -5,7 +5,8 @@
   "description": "Frameless always-on-top PR Buddy bot; the Docker server does the work.",
   "main": "main.js",
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "test": "node --test"
   },
   "devDependencies": {
     "electron": "38.2.0"

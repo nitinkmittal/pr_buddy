@@ -1,10 +1,13 @@
 // PR Buddy desk bot: a frameless, transparent, always-on-top window showing the bot from the Docker server.
-const { app, BrowserWindow, ipcMain, Menu, Notification, net, screen, shell } = require("electron");
+const { app, BrowserWindow, ipcMain, Menu, Notification, net, screen, session, shell } = require("electron");
 const { execFile } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
+const { checkSameOrigin, checkWebUrl, parseUrl } = require("./urls");
 
 const SERVER = process.env.PR_BUDDY_URL || "http://localhost:8787";
+const SERVER_ORIGIN = new URL(SERVER).origin;
+const DASHBOARD_TABS = new Set(["review", "mine", "activity"]);
 const SIZES = { icon: [112, 124], peek: [400, 124], card: [360, 600] };
 const RETRY_MS = 5000;
 const CHIRP = "/System/Library/Sounds/Tink.aiff";
@@ -18,6 +21,27 @@ let drag = null;
 let solid = false; // is the pointer over a visible part of the bot?
 
 const getPositionFile = () => path.join(app.getPath("userData"), "position.json");
+
+function checkServerUrl(url) {
+  return checkSameOrigin(url, SERVER_ORIGIN);
+}
+
+function openExternalSafely(url) {
+  if (checkWebUrl(url)) shell.openExternal(parseUrl(url).href);
+}
+
+// Keep a window on PR Buddy pages; any other link goes to the browser instead.
+function lockToServer(contents) {
+  contents.setWindowOpenHandler(({ url }) => {
+    openExternalSafely(url);
+    return { action: "deny" };
+  });
+  contents.on("will-navigate", (event, url) => {
+    if (checkServerUrl(url)) return;
+    event.preventDefault();
+    openExternalSafely(url);
+  });
+}
 
 function restoreIconPosition([width, height]) {
   const area = screen.getPrimaryDisplay().workArea;
@@ -73,20 +97,14 @@ function showOffline() {
 }
 
 // One dashboard window, reused: opening it again just brings it forward on the requested tab.
-function openDashboard(url = SERVER) {
-  const tab = new URL(url).searchParams.get("tab");
+function openDashboard(requested = SERVER) {
+  const url = checkServerUrl(requested) ? requested : SERVER;
+  const tab = parseUrl(url).searchParams.get("tab");
   if (dashboard) {
-    if (tab) dashboard.webContents.executeJavaScript(`window.selectTab && selectTab(${JSON.stringify(tab)})`).catch(() => {});
+    if (DASHBOARD_TABS.has(tab)) dashboard.webContents.executeJavaScript(`window.selectTab && selectTab("${tab}")`).catch(() => {});
   } else {
-    dashboard = new BrowserWindow({ ...DASHBOARD_SIZE, title: "PR Buddy", show: false, webPreferences: { contextIsolation: true } });
-    dashboard.webContents.setWindowOpenHandler(({ url: link }) => {
-      shell.openExternal(link);
-      return { action: "deny" };
-    });
-    // Anything outside the dashboard (e.g. a PR link) opens in the default browser.
-    dashboard.webContents.on("will-navigate", (event, link) => {
-      if (!link.startsWith(SERVER)) { event.preventDefault(); shell.openExternal(link); }
-    });
+    dashboard = new BrowserWindow({ ...DASHBOARD_SIZE, title: "PR Buddy", show: false, webPreferences: { contextIsolation: true, sandbox: true } });
+    lockToServer(dashboard.webContents);
     dashboard.once("ready-to-show", () => dashboard.show());
     dashboard.on("closed", () => { dashboard = null; app.dock?.hide(); });
     dashboard.loadURL(url);
@@ -105,8 +123,8 @@ function playChirp() {
 
 function showNotification({ title, body, url }) {
   if (!Notification.isSupported()) return;
-  const note = new Notification({ title: title || "PR Buddy", body: body || "", silent: true });
-  if (url) note.on("click", () => shell.openExternal(url));
+  const note = new Notification({ title: String(title || "PR Buddy"), body: String(body || ""), silent: true });
+  if (url) note.on("click", () => openExternalSafely(url));
   note.show();
 }
 
@@ -124,7 +142,9 @@ function showMenu() {
   ]).popup({ window: win });
 }
 
-function handleMessage(_event, message) {
+function handleMessage(event, message) {
+  // Only the bot's own page, loaded from the PR Buddy server, may drive the app.
+  if (event.sender !== win?.webContents || !checkServerUrl(event.senderFrame?.url)) return undefined;
   switch (message?.type) {
     case "level": return resizeWindow(message.level);
     case "open": return openDashboard(message.url);
@@ -173,6 +193,7 @@ function createWindow() {
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
+      sandbox: true,
       backgroundThrottling: false,
       autoplayPolicy: "no-user-gesture-required",
     },
@@ -180,10 +201,7 @@ function createWindow() {
   win.setAlwaysOnTop(true, "floating");
   win.setIgnoreMouseEvents(true, { forward: true });
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
-    return { action: "deny" };
-  });
+  lockToServer(win.webContents);
   win.webContents.on("did-fail-load", (_e, _code, _desc, url) => { if (!url.startsWith("data:")) showOffline(); });
   win.webContents.on("did-finish-load", () => {
     win.webContents.send("buddy-side", side);
@@ -200,6 +218,11 @@ if (!app.requestSingleInstanceLock()) {
   app.setName("PR Buddy");
   app.dock?.hide();
   ipcMain.on("buddy", handleMessage);
-  app.whenReady().then(createWindow);
+  app.whenReady().then(() => {
+    // The pages need no camera, mic, location etc.; only allow notifications.
+    session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => callback(permission === "notifications"));
+    session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === "notifications");
+    createWindow();
+  });
   app.on("window-all-closed", () => app.quit());
 }
