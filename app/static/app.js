@@ -35,6 +35,7 @@ const FLOAT_SIZES = { icon: { width: 150, height: 170 }, card: { width: 340, hei
 const QUOTA_WARN_AT = 500;
 const FACET_PREVIEW = 6;
 const THEME_KEY = "pr-buddy-theme";
+const THEME_SYNC_KEY = "pr-buddy-theme-synced";
 const UI_KEY = "pr-buddy-ui";
 // [id, name, bg, accent]; swatch colours mirror themes.css.
 const THEMES = {
@@ -540,8 +541,10 @@ function connectStream() {
   const source = new EventSource(deskMode ? "/api/stream?client=desk" : "/api/stream");
   source.onmessage = msg => {
     const data = JSON.parse(msg.data);
-    if (data.type === "state") { state = data.state; renderAll(); }
+    if (data.type === "state") { state = data.state; syncThemeFromServer(state); renderAll(); }
     if (data.type === "events") announceEvents(data.events);
+    // The desk bot brought this dashboard forward; show the tab it came from.
+    if (data.type === "select-tab" && !deskMode && !miniMode) selectTab(data.tab);
   };
   source.onerror = () => { findEl("#poll-status").textContent = "Reconnecting to PR Buddy…"; };
 }
@@ -570,7 +573,10 @@ function setFloatLevel(level) {
 
 function openDashboard() {
   // Bring the dashboard tab forward and tuck the floating bot back into its icon.
-  if (deskMode) postToNative({ type: "open", url: `${location.origin}/?tab=${ui.tab}` });
+  if (deskMode) {
+    fetch("/api/select-tab", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tab: ui.tab }) });
+    postToNative({ type: "open", url: `${location.origin}/?tab=${ui.tab}` });
+  }
   window.focus();
   if (miniMode) window.opener?.focus();
   setFloatLevel("icon");
@@ -659,11 +665,31 @@ function renderThemePicker() {
     <h4>Light</h4>${THEMES.light.map(renderOption).join("")}`;
 }
 
-function selectTheme(theme) {
-  try { localStorage.setItem(THEME_KEY, theme); } catch { /* per-browser convenience only */ }
+// The theme lives in server settings so the dashboard, floating window and desk bot match;
+// localStorage only avoids a flash of the wrong theme on load.
+function applySharedTheme(theme) {
+  try { localStorage.setItem(THEME_KEY, theme); } catch { /* first-paint cache only */ }
   applyTheme(theme);
   if (pipWindow) applyTheme(theme, pipWindow.document);
-  renderThemePicker();
+  if (!findEl("#theme-pop").hidden) renderThemePicker();
+}
+
+function selectTheme(theme) {
+  applySharedTheme(theme);
+  fetch("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ theme }) });
+}
+
+function syncThemeFromServer(s) {
+  if (!s.theme) return;
+  // One-time move of a theme picked before themes were shared.
+  let migrated = true;
+  try { migrated = localStorage.getItem(THEME_SYNC_KEY) === "1"; localStorage.setItem(THEME_SYNC_KEY, "1"); } catch { /* ignore */ }
+  const local = getSavedTheme();
+  if (!migrated && !deskMode && s.theme === "system" && local !== "system") {
+    selectTheme(local);
+    return;
+  }
+  if (s.theme !== local || document.documentElement.dataset.theme !== (s.theme === "system" ? undefined : s.theme)) applySharedTheme(s.theme);
 }
 
 function toggleThemePicker(open) {
