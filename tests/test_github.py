@@ -57,3 +57,8 @@ def test_parse_pull_request_flags_bots():
     node = {"id": "X", "number": 1, "title": "t", "url": "u", "repository": {"nameWithOwner": "o/r"},
             "author": {"__typename": "Bot", "login": "dependabot"}}
     assert parse_pull_request(node)["is_bot"]
+
+
+def test_settings_theme_falls_back_to_system():
+    assert validate_settings(merge_settings(DEFAULT_SETTINGS, {"theme": "neon"}))["theme"] == "system"
+    assert validate_settings(merge_settings(DEFAULT_SETTINGS, {"theme": "ember"}))["theme"] == "ember"

@@ -75,6 +75,7 @@ class Poller:
             "token_configured": bool(get_token()),
             "polling": self.polling,
             "desk_connected": self.desk_clients > 0,
+            "theme": settings_store.load_settings()["theme"],
         }
 
     def add_subscriber(self) -> asyncio.Queue:

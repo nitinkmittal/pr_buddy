@@ -20,6 +20,10 @@ EVENT_TYPES = [
     "pr_closed",
 ]
 
+THEMES = ["system", "night", "deepsea", "ember", "daylight", "meadow", "lilac"]
+# Changing these doesn't need a fresh GitHub check.
+DISPLAY_ONLY_KEYS = {"theme"}
+
 DEFAULT_SETTINGS = {
     "poll_interval_seconds": 60,
     "include_team_requests": True,
@@ -27,6 +31,7 @@ DEFAULT_SETTINGS = {
     "repo_include": [],
     "repo_exclude": [],
     "github_graphql_url": "https://api.github.com/graphql",
+    "theme": "system",
     "desktop_notifications": True,
     "sound": True,
     "quiet_hours": {"enabled": False, "start": "19:00", "end": "08:00"},
@@ -53,6 +58,8 @@ def validate_settings(settings: dict) -> dict:
     settings["poll_interval_seconds"] = max(MIN_POLL_SECONDS, int(settings["poll_interval_seconds"]))
     for key in ("repo_include", "repo_exclude"):
         settings[key] = [p.strip() for p in settings[key] if isinstance(p, str) and p.strip()]
+    if settings["theme"] not in THEMES:
+        settings["theme"] = "system"
     for key in ("include_team_requests", "include_drafts", "desktop_notifications", "sound"):
         settings[key] = bool(settings[key])
     return settings

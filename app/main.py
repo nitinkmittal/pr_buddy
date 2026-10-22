@@ -60,9 +60,22 @@ async def get_settings():
 
 @app.put("/api/settings")
 async def update_settings(request: Request):
-    saved = settings_store.save_settings(await request.json())
-    poller.request_refresh()
+    update = await request.json()
+    saved = settings_store.save_settings(update)
+    if set(update) - settings_store.DISPLAY_ONLY_KEYS:
+        poller.request_refresh()
+    # Push display changes (e.g. theme) to every open view right away.
+    poller.broadcast({"type": "state", "state": poller.build_public_state()})
     return {"settings": saved}
+
+
+@app.post("/api/select-tab")
+async def select_tab(request: Request):
+    """Ask open dashboards to switch tab (used when the desk bot brings the dashboard forward)."""
+    tab = (await request.json()).get("tab")
+    if tab in ("review", "mine", "activity"):
+        poller.broadcast({"type": "select-tab", "tab": tab})
+    return {"ok": True}
 
 
 @app.post("/api/refresh")
