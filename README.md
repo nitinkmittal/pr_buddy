@@ -11,7 +11,7 @@ app with no window frame, and the full dashboard is a web page. Updates also arr
 ## Quick start
 
 ```bash
-./start.sh          # starts the Docker server and the desk bot, then opens http://localhost:8787 in Chrome
+./start.sh          # starts the Docker server and the desk bot, and opens the dashboard window
 ./start.sh --no-desk --no-open   # server only
 ./stop.sh           # stops the desk bot and the server (settings and state are kept in ./data)
 ```
@@ -40,9 +40,9 @@ it remembers the spot.
 
 Right-click the bot for *Open dashboard*, *Check GitHub now*, *Show card* and *Quit*.
 
-Opening the dashboard brings your existing PR Buddy tab in Chrome to the front (on the tab you came from) instead of
-opening a new one. The first time, macOS asks to let **Electron** control **Google Chrome**: allow it. You can change
-this later in *System Settings → Privacy & Security → Automation*. If it's not allowed, a new tab opens instead. The bubble and card always open
+The desk bot shows the dashboard in **its own window**. Opening it again brings that same window forward on the tab you came
+from, so you never pile up duplicate tabs. PR links in it open in your browser. `./start.sh` opens this window
+(with `--no-desk`, it opens the dashboard in Chrome instead). The bubble and card always open
 towards the middle of the screen, so the bot stays put.
 
 The desk bot is a tiny [Electron](https://www.electronjs.org/) shell in `desk/` that shows the same live page from the Docker
@@ -142,7 +142,7 @@ So numbers don't flicker and you don't get false alerts.
 - `app/poller.py`: poll loop, persistence and fan-out to browser clients
 - `app/main.py`: FastAPI routes (`/api/state`, `/api/settings`, `/api/refresh`, `/api/stream`)
 - `app/static/`: the UI (no build step)
-- `desk/`: the desk bot (`main.js` window and native bits, `preload.js` bridge, `install.sh`)
+- `desk/`: the desk bot (`main.js` bot and dashboard windows, `preload.js` bridge, `install.sh`)
 
 ## Development
 

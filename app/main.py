@@ -69,14 +69,6 @@ async def update_settings(request: Request):
     return {"settings": saved}
 
 
-@app.post("/api/select-tab")
-async def select_tab(request: Request):
-    """Ask open dashboards to switch tab (used when the desk bot brings the dashboard forward)."""
-    tab = (await request.json()).get("tab")
-    if tab in ("review", "mine", "activity"):
-        poller.broadcast({"type": "select-tab", "tab": tab})
-    return {"ok": True}
-
 
 @app.post("/api/refresh")
 async def trigger_refresh():

@@ -442,6 +442,10 @@ function renderHeader(s) {
     ? "Checking GitHub…"
     : (s.last_poll ? `Checked ${formatRelativeTime(s.last_poll)}` : "Waiting for first check");
   renderQuota(s);
+  // The desk bot already floats and sends alerts.
+  findEl("#btn-float").hidden = s.desk_connected;
+  if (s.desk_connected) findEl("#btn-notify").hidden = true;
+  else updateNotifyButton();
   const banner = findEl("#error-banner");
   banner.hidden = !s.error;
   banner.textContent = s.error ? `⚠ ${s.error}` : "";
@@ -543,8 +547,6 @@ function connectStream() {
     const data = JSON.parse(msg.data);
     if (data.type === "state") { state = data.state; syncThemeFromServer(state); renderAll(); }
     if (data.type === "events") announceEvents(data.events);
-    // The desk bot brought this dashboard forward; show the tab it came from.
-    if (data.type === "select-tab" && !deskMode && !miniMode) selectTab(data.tab);
   };
   source.onerror = () => { findEl("#poll-status").textContent = "Reconnecting to PR Buddy…"; };
 }
@@ -573,10 +575,7 @@ function setFloatLevel(level) {
 
 function openDashboard() {
   // Bring the dashboard tab forward and tuck the floating bot back into its icon.
-  if (deskMode) {
-    fetch("/api/select-tab", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tab: ui.tab }) });
-    postToNative({ type: "open", url: `${location.origin}/?tab=${ui.tab}` });
-  }
+  if (deskMode) postToNative({ type: "open", url: `${location.origin}/?tab=${ui.tab}` });
   window.focus();
   if (miniMode) window.opener?.focus();
   setFloatLevel("icon");
@@ -630,6 +629,7 @@ async function openFloatingBuddy() {
 function updateNotifyButton() {
   const btn = findEl("#btn-notify");
   if (!("Notification" in window)) { btn.hidden = true; return; }
+  btn.hidden = false;
   btn.textContent = Notification.permission === "granted" ? "🔔 Alerts on" : "🔔 Turn on alerts";
   btn.disabled = Notification.permission === "granted";
 }

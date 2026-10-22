@@ -48,12 +48,16 @@ start_desk() {
   # Restart so the bot picks up the current port and code.
   pkill -f "$PWD/desk/node_modules/electron" 2>/dev/null || true
   # Electron rejects some Node flags (e.g. --use-system-ca), so don't pass NODE_OPTIONS through.
-  env -u NODE_OPTIONS PR_BUDDY_URL="$URL" nohup desk/node_modules/.bin/electron desk > tmp/desk.log 2>&1 &
+  local flags=()
+  # The desk bot shows the dashboard in its own reusable window.
+  [ "$OPEN_BROWSER" = 1 ] && flags+=(--show-dashboard)
+  env -u NODE_OPTIONS PR_BUDDY_URL="$URL" nohup desk/node_modules/.bin/electron desk ${flags[@]+"${flags[@]}"} > tmp/desk.log 2>&1 &
+  DESK_STARTED=1
   echo "Desk bot started (logs: tmp/desk.log). Right-click it for options."
 }
 
+DESK_STARTED=0
 [ "$START_DESK" = 1 ] && start_desk
-if [ "$OPEN_BROWSER" = 1 ]; then
-  # Reuse an existing dashboard tab if one is open.
-  osascript desk/open-dashboard.applescript "$URL" "$URL" >/dev/null 2>&1 || open "$URL"
+if [ "$OPEN_BROWSER" = 1 ] && [ "$DESK_STARTED" = 0 ]; then
+  open -a "Google Chrome" "$URL" 2>/dev/null || open "$URL"
 fi

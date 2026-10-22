@@ -8,9 +8,10 @@ const SERVER = process.env.PR_BUDDY_URL || "http://localhost:8787";
 const SIZES = { icon: [112, 124], peek: [400, 124], card: [360, 600] };
 const RETRY_MS = 5000;
 const CHIRP = "/System/Library/Sounds/Tink.aiff";
-const OPEN_DASHBOARD_SCRIPT = path.join(__dirname, "open-dashboard.applescript");
+const DASHBOARD_SIZE = { width: 1320, height: 900 };
 
 let win = null;
+let dashboard = null;
 let level = "icon";
 let side = "left"; // where the bubble/card opens relative to the bot
 let drag = null;
@@ -71,11 +72,31 @@ function showOffline() {
   setTimeout(loadBuddy, RETRY_MS);
 }
 
-// Reuse an open dashboard tab in Chrome instead of opening a new one each time.
+// One dashboard window, reused: opening it again just brings it forward on the requested tab.
 function openDashboard(url = SERVER) {
-  execFile("osascript", [OPEN_DASHBOARD_SCRIPT, url, SERVER], error => {
-    if (error) shell.openExternal(url);
-  });
+  const tab = new URL(url).searchParams.get("tab");
+  if (dashboard) {
+    if (tab) dashboard.webContents.executeJavaScript(`window.selectTab && selectTab(${JSON.stringify(tab)})`).catch(() => {});
+  } else {
+    dashboard = new BrowserWindow({ ...DASHBOARD_SIZE, title: "PR Buddy", show: false, webPreferences: { contextIsolation: true } });
+    dashboard.webContents.setWindowOpenHandler(({ url: link }) => {
+      shell.openExternal(link);
+      return { action: "deny" };
+    });
+    // Anything outside the dashboard (e.g. a PR link) opens in the default browser.
+    dashboard.webContents.on("will-navigate", (event, link) => {
+      if (!link.startsWith(SERVER)) { event.preventDefault(); shell.openExternal(link); }
+    });
+    dashboard.once("ready-to-show", () => dashboard.show());
+    dashboard.on("closed", () => { dashboard = null; app.dock?.hide(); });
+    dashboard.loadURL(url);
+  }
+  // Show in the Dock and app switcher only while the dashboard is open.
+  app.dock?.show();
+  if (dashboard.isMinimized()) dashboard.restore();
+  dashboard.show();
+  app.focus({ steal: true });
+  dashboard.focus();
 }
 
 function playChirp() {
@@ -170,6 +191,7 @@ function createWindow() {
   });
   win.webContents.on("context-menu", showMenu);
   loadBuddy();
+  if (process.argv.includes("--show-dashboard")) openDashboard();
 }
 
 if (!app.requestSingleInstanceLock()) {
