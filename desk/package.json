@@ -1,0 +1,16 @@
+{
+  "name": "pr-buddy-desk",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Frameless always-on-top PR Buddy bot; the Docker server does the work.",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "33.4.11"
+  },
+  "allowScripts": {
+    "electron@33.4.11": true
+  }
+}

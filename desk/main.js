@@ -1,0 +1,161 @@
+// PR Buddy desk bot: a frameless, transparent, always-on-top window showing the bot from the Docker server.
+const { app, BrowserWindow, ipcMain, Menu, Notification, net, screen, shell } = require("electron");
+const { execFile } = require("node:child_process");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const SERVER = process.env.PR_BUDDY_URL || "http://localhost:8787";
+const SIZES = { icon: [112, 124], peek: [400, 124], card: [360, 600] };
+const RETRY_MS = 5000;
+const CHIRP = "/System/Library/Sounds/Tink.aiff";
+
+let win = null;
+let level = "icon";
+let side = "left"; // where the bubble/card opens relative to the bot
+let drag = null;
+
+const getPositionFile = () => path.join(app.getPath("userData"), "position.json");
+
+function restoreIconPosition([width, height]) {
+  const area = screen.getPrimaryDisplay().workArea;
+  try {
+    const saved = JSON.parse(fs.readFileSync(getPositionFile(), "utf8"));
+    const onScreen = screen.getAllDisplays().some(d => {
+      const a = d.workArea;
+      return saved.x >= a.x - width / 2 && saved.x <= a.x + a.width - width / 2 && saved.y >= a.y && saved.y <= a.y + a.height - height / 2;
+    });
+    if (onScreen) return saved;
+  } catch { /* first run */ }
+  return { x: area.x + area.width - width - 24, y: area.y + 24 };
+}
+
+function saveIconPosition() {
+  if (level !== "icon") return;
+  const { x, y } = win.getBounds();
+  fs.writeFileSync(getPositionFile(), JSON.stringify({ x, y }));
+}
+
+function resizeWindow(newLevel) {
+  const size = SIZES[newLevel];
+  if (!size) return;
+  const [width, height] = size;
+  const bounds = win.getBounds();
+  const area = screen.getDisplayMatching(bounds).workArea;
+  if (level === "icon" && newLevel !== "icon") {
+    // Grow towards the screen centre, keeping the bot where the user put it.
+    side = bounds.x + bounds.width / 2 > area.x + area.width / 2 ? "left" : "right";
+  }
+  let x = side === "left" ? bounds.x + bounds.width - width : bounds.x;
+  let y = bounds.y;
+  x = Math.min(Math.max(x, area.x), area.x + area.width - width);
+  y = Math.min(Math.max(y, area.y), area.y + area.height - height);
+  level = newLevel;
+  win.setBounds({ x, y, width, height });
+  win.webContents.send("buddy-side", side);
+  if (newLevel === "icon") saveIconPosition();
+}
+
+function loadBuddy() {
+  win.loadURL(`${SERVER}/?desk=1`).catch(() => {});
+}
+
+function showOffline() {
+  // Server not up yet: show a sleeping bot and retry.
+  const html = `<body style="margin:0;background:transparent;display:grid;place-items:center;height:100vh;font:56px -apple-system">
+    <span title="Waiting for PR Buddy at ${SERVER}" style="filter:grayscale(1);opacity:.7">🤖</span></body>`;
+  level = "icon";
+  win.setSize(...SIZES.icon);
+  win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+  setTimeout(loadBuddy, RETRY_MS);
+}
+
+function playChirp() {
+  execFile("afplay", [CHIRP], () => {});
+}
+
+function showNotification({ title, body, url }) {
+  if (!Notification.isSupported()) return;
+  const note = new Notification({ title: title || "PR Buddy", body: body || "", silent: true });
+  if (url) note.on("click", () => shell.openExternal(url));
+  note.show();
+}
+
+function checkNow() {
+  net.request({ method: "POST", url: `${SERVER}/api/refresh` }).on("error", () => {}).end();
+}
+
+function showMenu() {
+  Menu.buildFromTemplate([
+    { label: "Open dashboard", click: () => shell.openExternal(SERVER) },
+    { label: "Check GitHub now", click: checkNow },
+    { label: level === "card" ? "Shrink to icon" : "Show card", click: () => win.webContents.send("buddy-level", level === "card" ? "icon" : "card") },
+    { type: "separator" },
+    { label: "Quit PR Buddy", role: "quit" },
+  ]).popup({ window: win });
+}
+
+function handleMessage(_event, message) {
+  switch (message?.type) {
+    case "level": return resizeWindow(message.level);
+    case "open": return shell.openExternal(message.url);
+    case "chirp": return playChirp();
+    case "notify": return showNotification(message);
+    case "drag-start":
+      drag = { bounds: win.getBounds(), cursor: screen.getCursorScreenPoint() };
+      return undefined;
+    case "drag-move": {
+      if (!drag) return undefined;
+      const now = screen.getCursorScreenPoint();
+      win.setPosition(drag.bounds.x + now.x - drag.cursor.x, drag.bounds.y + now.y - drag.cursor.y);
+      return undefined;
+    }
+    case "drag-end":
+      drag = null;
+      return saveIconPosition();
+    default:
+      return undefined;
+  }
+}
+
+function createWindow() {
+  const [width, height] = SIZES.icon;
+  win = new BrowserWindow({
+    ...restoreIconPosition(SIZES.icon),
+    width,
+    height,
+    frame: false,
+    transparent: true,
+    hasShadow: false,
+    resizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    title: "PR Buddy",
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      backgroundThrottling: false,
+      autoplayPolicy: "no-user-gesture-required",
+    },
+  });
+  win.setAlwaysOnTop(true, "floating");
+  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    shell.openExternal(url);
+    return { action: "deny" };
+  });
+  win.webContents.on("did-fail-load", (_e, _code, _desc, url) => { if (!url.startsWith("data:")) showOffline(); });
+  win.webContents.on("did-finish-load", () => win.webContents.send("buddy-side", side));
+  win.webContents.on("context-menu", showMenu);
+  loadBuddy();
+}
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.setName("PR Buddy");
+  app.dock?.hide();
+  ipcMain.on("buddy", handleMessage);
+  app.whenReady().then(createWindow);
+  app.on("window-all-closed", () => app.quit());
+}
