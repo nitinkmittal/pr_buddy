@@ -8,9 +8,9 @@
     "start": "electron ."
   },
   "devDependencies": {
-    "electron": "33.4.11"
+    "electron": "38.2.0"
   },
   "allowScripts": {
-    "electron@33.4.11": true
+    "electron@38.2.0": true
   }
 }
