@@ -36,7 +36,7 @@ Behind a corporate proxy like Zscaler, the root certificate is picked up from yo
 | To… | Do this |
 | --- | --- |
 | **Open** | Spotlight or Launchpad → **PR Buddy**, or drag it to your Dock. It starts Docker Desktop if needed, then the bot and the dashboard. No terminal involved. |
-| **Use** | Click the bot (or one of its badges) for the dashboard. Right-click for options. |
+| **Use** | Click the bot (or one of its badges) for the dashboard. Minimize or close the dashboard, or click the bot in its sidebar, to get the floating bot back. Right-click the bot for options. |
 | **Quit** | Right-click the bot → **Quit PR Buddy**, or **⌘Q** in the dashboard. This stops everything, including the server. |
 | **Start at login** | `./setup.sh --login` (or `--no-login` to turn it off). At login only the bot appears. |
 | **Update** | `git pull`, then open PR Buddy again. It rebuilds what changed. |
@@ -65,8 +65,10 @@ changes it chirps, posts a macOS notification and pops a speech bubble out besid
 Right-click the bot for *Open dashboard*, *Check GitHub now* and *Quit*. The bubble always opens towards the middle of
 the screen, so the bot stays put.
 
-The desk bot shows the dashboard in **its own window**. Opening it again brings that same window forward, so you never
-pile up duplicate tabs. PR links in it open in your browser. `./start.sh` opens this window
+The desk bot shows the dashboard in **its own window**, and the two take turns: while the dashboard is up the floating bot
+hides, and it comes back when you minimize (⌘M) or close (⌘W) the dashboard, or click the bot in the dashboard's sidebar.
+Alerts keep coming while the bot is hidden. Opening the dashboard again brings the same window back, so you never pile up
+duplicate tabs. PR links in it open in your browser. `./start.sh` opens this window
 (with `--no-desk`, it opens the dashboard in Chrome instead).
 
 The desk bot is a tiny [Electron](https://www.electronjs.org/) shell in `desk/` that shows the same live page from the Docker

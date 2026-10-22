@@ -61,6 +61,8 @@ const miniMode = new URLSearchParams(location.search).has("mini");
 // Desk mode: rendered inside the desk app's frameless window, which owns size, alerts and sound.
 const deskMode = new URLSearchParams(location.search).has("desk");
 const nativeBridge = window.prBuddyNative;
+// Set only inside the desk app's dashboard window.
+const dashboardBridge = window.prBuddyDashboard;
 const DRAG_THRESHOLD_PX = 3;
 let ui = loadUiState();
 
@@ -562,7 +564,7 @@ function renderBuddy(s) {
   if (!bubbleTimer) showBubble(buildIdleMessage(s));
   const iconHint = checkFloating() && floatLevel === "icon";
   buddyEl.title = iconHint ? `${buildIdleMessage(s)}\n${deskMode ? "Click to open the dashboard" : "Click to expand"}` : "";
-  findInBuddy(".bot-wrap").title = checkFloating() && floatLevel === "card" ? "Open the full dashboard" : "";
+  if (checkFloating()) findInBuddy(".bot-wrap").title = floatLevel === "card" ? "Open the full dashboard" : "";
 }
 
 function renderQuota(s) {
@@ -981,6 +983,7 @@ function bindFilterControls() {
 function bindUi() {
   findEl("#btn-float").addEventListener("click", openFloatingBuddy);
   buddyEl.addEventListener("click", handleFloatingClick);
+  bindDashboardBot();
   findEl("#btn-notify").addEventListener("click", requestNotifications);
   findEl("#btn-refresh").addEventListener("click", () => fetch("/api/refresh", { method: "POST" }));
   findEl("#btn-clear").addEventListener("click", () => {
@@ -1018,6 +1021,15 @@ function bindUi() {
   bindFilterControls();
   // Unlock audio on first interaction so chirps can play later.
   document.addEventListener("click", () => { audioCtx ||= new AudioContext(); }, { once: true });
+}
+
+// In the desk app's dashboard window, the sidebar bot sends you back to the floating bot.
+function bindDashboardBot() {
+  if (!dashboardBridge || deskMode) return;
+  const bot = findInBuddy(".bot-wrap");
+  bot.classList.add("to-desk");
+  bot.title = "Minimize the dashboard and bring back the floating bot";
+  bot.addEventListener("click", () => dashboardBridge.showBot());
 }
 
 function applyMiniMode() {

@@ -105,10 +105,19 @@ function openDashboard(requested = SERVER) {
   if (dashboard) {
     if (DASHBOARD_TABS.has(tab)) dashboard.webContents.executeJavaScript(`window.selectTab && selectTab("${tab}")`).catch(() => {});
   } else {
-    dashboard = new BrowserWindow({ ...DASHBOARD_SIZE, title: "PR Buddy", show: false, webPreferences: { contextIsolation: true, sandbox: true } });
+    dashboard = new BrowserWindow({
+      ...DASHBOARD_SIZE, title: "PR Buddy", show: false,
+      webPreferences: { contextIsolation: true, sandbox: true, preload: path.join(__dirname, "dashboard-preload.js") },
+    });
     lockToServer(dashboard.webContents);
     dashboard.once("ready-to-show", () => dashboard.show());
-    dashboard.on("closed", () => { dashboard = null; app.dock?.hide(); });
+    // The bot and the dashboard take turns: the bot hides while the dashboard is up, and comes back
+    // however the dashboard goes away (minimize button, ⌘M, close, ⌘W, or the sidebar bot).
+    dashboard.on("show", hideBot);
+    dashboard.on("restore", hideBot);
+    dashboard.on("minimize", showBot);
+    dashboard.on("hide", showBot);
+    dashboard.on("closed", () => { dashboard = null; app.dock?.hide(); showBot(); });
     dashboard.loadURL(url);
   }
   // Show in the Dock and app switcher only while the dashboard is open.
@@ -118,6 +127,19 @@ function openDashboard(requested = SERVER) {
   dashboard.show();
   app.focus({ steal: true });
   dashboard.focus();
+}
+
+function hideBot() {
+  win?.hide();
+}
+
+function showBot() {
+  // showInactive: coming back mustn't steal focus from whatever the user switched to.
+  if (win && !win.isVisible()) win.showInactive();
+}
+
+function minimizeDashboard() {
+  if (dashboard && !dashboard.isMinimized()) dashboard.minimize();
 }
 
 function playChirp() {
@@ -231,10 +253,15 @@ if (!app.requestSingleInstanceLock()) {
   app.setName("PR Buddy");
   app.dock?.hide();
   ipcMain.on("buddy", handleMessage);
+  ipcMain.on("dashboard", (event, message) => {
+    // Only the dashboard window's own page, and only this one request.
+    if (event.sender === dashboard?.webContents && checkServerUrl(event.senderFrame?.url) && message?.type === "show-bot") minimizeDashboard();
+  });
   app.whenReady().then(() => {
     // Shown while the dashboard is open; ⌘Q here quits everything, Edit gives copy/paste in the search box.
     Menu.setApplicationMenu(Menu.buildFromTemplate([
       { label: "PR Buddy", submenu: [{ label: "Quit PR Buddy", accelerator: "CmdOrCtrl+Q", click: stopServerAndExit }] },
+      { label: "File", submenu: [{ role: "close" }] },
       { role: "editMenu" },
       { label: "View", submenu: [{ role: "reload" }] },
       { role: "windowMenu" },
