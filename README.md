@@ -5,14 +5,15 @@ A little bot that floats on top of your Mac apps and keeps you posted on:
 - **PRs waiting for your review**: new requests, and new commits pushed to PRs you're reviewing.
 - **PRs you opened**: approvals, change requests, comments, CI pass/fail, merge conflicts, merged or closed.
 
-It runs entirely in Docker and polls GitHub with your `GH_TOKEN`. The UI is a web page that can pop the bot out into an
-**always-on-top floating window**. Updates also arrive as **native macOS notifications**.
+The server runs in Docker and polls GitHub with your `GH_TOKEN`. On your Mac, a small **desk bot** floats on top of every
+app with no window frame, and the full dashboard is a web page. Updates also arrive as **native macOS notifications**.
 
 ## Quick start
 
 ```bash
-./start.sh          # builds and starts the container, then opens http://localhost:8787 in Chrome
-./stop.sh           # stops it (settings and state are kept in ./data)
+./start.sh          # starts the Docker server and the desk bot, then opens http://localhost:8787 in Chrome
+./start.sh --no-desk --no-open   # server only
+./stop.sh           # stops the desk bot and the server (settings and state are kept in ./data)
 ```
 
 `start.sh` picks up a token in this order:
@@ -26,14 +27,27 @@ If your org uses SSO, authorize the token for the org.
 > Use `./start.sh` rather than a bare `docker compose up`. If the token only comes from `gh`, plain compose won't see it
 > (the bot goes dizzy and shows a "GH_TOKEN is not set" banner).
 
-Then in the page:
+## The desk bot
 
-1. Click **🔔 Enable alerts** and allow notifications. If none show up, check *System Settings → Notifications → Google Chrome*.
-2. Click **⧉ Float bot**. The bot moves into a small window that stays above every app. Drag it to a corner.
-   Close the floating window to put the bot back in the page.
+The bot sits on your screen with no window around it, above every app and on every Space. Drag it wherever you like and
+it remembers the spot.
 
-The floating window uses Chrome/Edge's Document Picture-in-Picture API. It's tied to the dashboard tab, so keep that tab
-open (pinning it helps). In Safari or Firefox, **Float bot** opens a compact popup instead, which doesn't stay on top.
+| Level | What you see | Click it to… |
+| --- | --- | --- |
+| **Icon** | Just the bot: its face shows the mood, the red badge counts reviews waiting. On a new update it chirps, posts a macOS notification and pops a speech bubble out beside itself for a few seconds. | open the card |
+| **Card** | The bigger bot: speech bubble, counts, and short lists of PRs to review and your PRs. **Shrink** goes back to the icon. | open the full dashboard (the bot shrinks back to the icon) |
+| **Dashboard** | The full web page in your browser. | |
+
+Right-click the bot for *Open dashboard*, *Check GitHub now*, *Show card* and *Quit*. The bubble and card always open
+towards the middle of the screen, so the bot stays put.
+
+The desk bot is a tiny [Electron](https://www.electronjs.org/) shell in `desk/` that shows the same live page from the Docker
+server; it can't live inside Docker because containers can't draw on your Mac's screen. `./start.sh` installs it on first run
+(needs Node.js: `brew install node`). Notifications come from the desk bot, and while it's running, browser tabs stay quiet
+so you don't get everything twice. Because it's an unsigned local build, macOS may list its notifications under "Electron".
+
+**Without the desk bot** (`--no-desk`), alerts come from the dashboard tab instead: click **🔔 Turn on alerts**.
+**⧉ Float bot** puts the bot in Chrome's Picture-in-Picture window, which stays on top but keeps Chrome's title bar.
 
 ## What the bot is telling you
 
@@ -99,21 +113,31 @@ State is saved between restarts, so changes that happened while it was down stil
 ## How it works
 
 ```
- ┌─────────── Docker (pr-buddy) ───────────┐          ┌──────── Chrome on your Mac ────────┐
- │ poller ── GraphQL search ──► GitHub     │          │ dashboard tab                      │
- │   │  review-requested:@me / author:@me  │   SSE    │   ├─ macOS notifications           │
- │   ├─ diff vs last snapshot → events     │ ───────► │   └─ ⧉ floating always-on-top bot  │
- │   └─ data/state.json, settings.json     │  :8787   │       (Document Picture-in-Picture)│
- └─────────────────────────────────────────┘          └────────────────────────────────────┘
+ ┌─────────── Docker (pr-buddy) ───────────┐          ┌──────────── your Mac ─────────────┐
+ │ poller ── GraphQL ──► GitHub            │          │ desk bot (desk/, Electron)        │
+ │   │  search IDs, then fetch details     │   SSE    │   icon ⇄ card, macOS notifications│
+ │   ├─ diff vs last snapshot → events     │ ───────► │                                   │
+ │   └─ data/state.json, settings.json     │  :8787   │ dashboard in Chrome               │
+ └─────────────────────────────────────────┘          └───────────────────────────────────┘
 ```
 
 The first poll only records a baseline, so you won't get a flood of alerts. Changing filters also resets the baseline.
+
+GitHub's search sometimes drops results, especially when a query asks for many fields. PR Buddy works around it like this:
+
+- It searches for PR IDs only, then fetches the details in parallel batches.
+- It retries a search that comes back short of GitHub's own total.
+- A PR only leaves *To review* after it's missing from two checks in a row.
+- One of your PRs that drops out of search is kept if GitHub says it's still open.
+
+So numbers don't flicker and you don't get false alerts.
 
 - `app/github.py`: GraphQL queries, parsing and repo filters
 - `app/tracker.py`: snapshot diffing into events, plus PR status
 - `app/poller.py`: poll loop, persistence and fan-out to browser clients
 - `app/main.py`: FastAPI routes (`/api/state`, `/api/settings`, `/api/refresh`, `/api/stream`)
 - `app/static/`: the UI (no build step)
+- `desk/`: the desk bot (`main.js` window and native bits, `preload.js` bridge, `install.sh`)
 
 ## Development
 
