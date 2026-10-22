@@ -59,3 +59,14 @@ def test_valid_settings_are_saved(client):
 
 def test_malformed_json_is_rejected(client):
     assert client.put("/api/settings", content="{not json", headers={"content-type": "application/json"}).status_code == 422
+
+
+def test_pages_send_security_headers(client):
+    headers = client.get("/").headers
+    assert "script-src 'self'" in headers["content-security-policy"]
+    assert headers["x-content-type-options"] == "nosniff" and headers["x-frame-options"] == "DENY"
+
+
+def test_index_has_no_inline_scripts(client):
+    html = client.get("/").text
+    assert "<script>" not in html

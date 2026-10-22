@@ -15,6 +15,25 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(mess
 STATIC_DIR = Path(__file__).parent / "static"
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "[::1]"}
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+# Inline style attributes are used for theme swatches and facet bars; scripts must come from our own files.
+CONTENT_SECURITY_POLICY = "; ".join([
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src https://fonts.gstatic.com",
+    "img-src 'self' https: data:",
+    "connect-src 'self'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+])
+SECURITY_HEADERS = {
+    "Content-Security-Policy": CONTENT_SECURITY_POLICY,
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+}
 poller: Poller | None = None
 
 
@@ -55,9 +74,10 @@ async def reject_foreign_requests(request: Request, call_next):
 
 
 @app.middleware("http")
-async def add_revalidate_header(request: Request, call_next):
-    # Always revalidate the UI so a rebuilt container never serves stale JS/CSS.
+async def add_security_headers(request: Request, call_next):
     response = await call_next(request)
+    response.headers.update(SECURITY_HEADERS)
+    # Always revalidate the UI so a rebuilt container never serves stale JS/CSS.
     if request.url.path == "/" or request.url.path.startswith("/static/"):
         response.headers["Cache-Control"] = "no-cache"
     return response
