@@ -658,6 +658,23 @@ function playChirp() {
   } catch { /* audio is best-effort */ }
 }
 
+const SOUND_LABELS = { chirp: "PR Buddy chirp" };
+
+// macOS sounds are played by the desk app; a plain browser tab can only play the built-in chirp.
+function playAlertSound(name) {
+  if (name === "chirp") playChirp();
+  else if (deskMode) postToNative({ type: "sound", sound: name });
+  else if (dashboardBridge) dashboardBridge.previewSound(name);
+  else playChirp();
+}
+
+function previewSelectedSound() {
+  const name = findEl("#sound-select").value;
+  const systemSoundInBrowser = name !== "chirp" && !dashboardBridge && !deskMode;
+  findEl("#sound-hint").textContent = systemSoundInBrowser ? "macOS sounds play from the desk bot; this tab can only play the chirp." : "";
+  playAlertSound(name);
+}
+
 function sendDesktopNotification(event) {
   const [icon, label] = EVENT_LABELS[event.type] || ["", event.type];
   if (deskMode) {
@@ -685,7 +702,7 @@ function announceEvents(events) {
   if (checkQuietHours()) return;
   // When the desktop bot is running it handles alerts, so browser tabs stay quiet.
   if (!deskMode && state?.desk_connected) return;
-  if (settings?.sound) deskMode ? postToNative({ type: "chirp" }) : playChirp();
+  if (settings?.sound) playAlertSound(settings.sound_name);
   if (settings?.desktop_notifications) events.slice(0, 5).forEach(sendDesktopNotification);
 }
 
@@ -693,7 +710,13 @@ function connectStream() {
   const source = new EventSource(deskMode ? "/api/stream?client=desk" : "/api/stream");
   source.onmessage = msg => {
     const data = JSON.parse(msg.data);
-    if (data.type === "state") { state = data.state; syncThemeFromServer(state); renderAll(); }
+    if (data.type === "state") {
+      state = data.state;
+      // Alert settings change in the dashboard; the desk bot must follow without a restart.
+      if (state.alert_settings) settings = { ...(settings || {}), ...state.alert_settings };
+      syncThemeFromServer(state);
+      renderAll();
+    }
     if (data.type === "events") announceEvents(data.events);
   };
   source.onerror = () => { findEl("#poll-status").textContent = "Reconnecting to PR Buddy…"; };
@@ -864,7 +887,10 @@ function getField(form, name) {
   return form.elements.namedItem(name);
 }
 
-function fillSettingsForm(s, eventTypes) {
+function fillSettingsForm(s, eventTypes, sounds = []) {
+  findEl("#sound-select").innerHTML = sounds.map(name =>
+    `<option value="${escapeHtml(name)}" ${name === s.sound_name ? "selected" : ""}>${escapeHtml(SOUND_LABELS[name] || name)}</option>`).join("");
+  findEl("#sound-hint").textContent = "";
   const form = findEl("#settings-form");
   getField(form, "poll_interval_seconds").value = s.poll_interval_seconds;
   getField(form, "github_graphql_url").value = s.github_graphql_url;
@@ -896,6 +922,7 @@ function readSettingsForm() {
     include_drafts: getField(form, "include_drafts").checked,
     desktop_notifications: getField(form, "desktop_notifications").checked,
     sound: getField(form, "sound").checked,
+    sound_name: getField(form, "sound_name").value,
     quiet_hours: {
       enabled: getField(form, "quiet_hours.enabled").checked,
       start: getField(form, "quiet_hours.start").value || "19:00",
@@ -909,7 +936,7 @@ async function loadSettings() {
   const resp = await fetch("/api/settings");
   const data = await resp.json();
   settings = data.settings;
-  fillSettingsForm(settings, data.event_types);
+  fillSettingsForm(settings, data.event_types, data.sounds);
 }
 
 async function saveSettings() {
@@ -982,6 +1009,7 @@ function bindFilterControls() {
 
 function bindUi() {
   findEl("#btn-float").addEventListener("click", openFloatingBuddy);
+  findEl("#btn-preview-sound").addEventListener("click", previewSelectedSound);
   buddyEl.addEventListener("click", handleFloatingClick);
   bindDashboardBot();
   findEl("#btn-notify").addEventListener("click", requestNotifications);

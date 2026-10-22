@@ -187,7 +187,12 @@
       <fieldset>
         <legend>Alerts</legend>
         <label class="check"><input type="checkbox" name="desktop_notifications"> macOS notifications</label>
-        <label class="check"><input type="checkbox" name="sound"> Play a chirp for new updates</label>
+        <label class="check"><input type="checkbox" name="sound"> Play a sound for new updates</label>
+        <div class="sound-row">
+          <label class="inline">Sound <select name="sound_name" id="sound-select"></select></label>
+          <button type="button" id="btn-preview-sound" title="Hear the selected sound">▶ Preview</button>
+          <span id="sound-hint" class="hint"></span>
+        </div>
         <label class="check"><input type="checkbox" name="quiet_hours.enabled"> Stay quiet from
           <input type="time" name="quiet_hours.start"> to <input type="time" name="quiet_hours.end">
         </label>

@@ -142,7 +142,7 @@ Click **⚙ Settings** in the UI. Changes apply immediately and are saved to `da
 | Include team review requests | on | Off = only requests sent to you personally (`user-review-requested:@me`) |
 | Include drafts in review queue | off | |
 | Only include / Exclude repos | empty | Glob patterns, one per line: `my-org/*`, `owner/repo` |
-| Desktop notifications / sound | on | |
+| Desktop notifications / sound | on, Tink | Pick any macOS system sound (Basso, Glass, Submarine…) or PR Buddy's chirp, and use **▶ Preview** to hear it. Alert settings apply to the desk bot immediately. |
 | Quiet hours | off | Uses your Mac's local time; the bot still updates, it just stays silent |
 | Notify me when… | all except "cleared" and "checks passed" | One toggle per event type |
 | GitHub GraphQL endpoint | `https://api.github.com/graphql` | GitHub Enterprise: `https://HOST/api/graphql` |

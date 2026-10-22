@@ -10,7 +10,9 @@ const SERVER_ORIGIN = new URL(SERVER).origin;
 const DASHBOARD_TABS = new Set(["review", "reviewed", "mine", "activity"]);
 const SIZES = { icon: [112, 124], peek: [400, 124] };
 const RETRY_MS = 5000;
-const CHIRP = "/System/Library/Sounds/Tink.aiff";
+// Names the dashboard may ask for; anything else falls back to Tink (never build a path from raw input).
+const SYSTEM_SOUNDS = new Set(["Basso", "Blow", "Bottle", "Frog", "Funk", "Glass", "Hero", "Morse", "Ping", "Pop", "Purr", "Sosumi", "Submarine", "Tink"]);
+const DEFAULT_SOUND = "Tink";
 const DASHBOARD_SIZE = { width: 1500, height: 950 };
 const REPO_ROOT = path.join(__dirname, "..");
 const STOP_TIMEOUT_MS = 20000;
@@ -156,8 +158,9 @@ function minimizeDashboard() {
   if (dashboard && !dashboard.isMinimized()) dashboard.minimize();
 }
 
-function playChirp() {
-  execFile("afplay", [CHIRP], () => {});
+function playSound(name) {
+  const file = `/System/Library/Sounds/${SYSTEM_SOUNDS.has(name) ? name : DEFAULT_SOUND}.aiff`;
+  if (fs.existsSync(file)) execFile("afplay", [file], () => {});
 }
 
 function showNotification({ title, body, url }) {
@@ -196,7 +199,7 @@ function handleMessage(event, message) {
   switch (message?.type) {
     case "level": return resizeWindow(message.level);
     case "open": return openDashboard(message.url);
-    case "chirp": return playChirp();
+    case "sound": return playSound(message.sound);
     case "notify": return showNotification(message);
     case "drag-start":
       drag = { bounds: win.getBounds(), cursor: screen.getCursorScreenPoint() };
@@ -269,7 +272,9 @@ if (!app.requestSingleInstanceLock()) {
   ipcMain.on("buddy", handleMessage);
   ipcMain.on("dashboard", (event, message) => {
     // Only the dashboard window's own page, and only this one request.
-    if (event.sender === dashboard?.webContents && checkServerUrl(event.senderFrame?.url) && message?.type === "show-bot") minimizeDashboard();
+    if (event.sender !== dashboard?.webContents || !checkServerUrl(event.senderFrame?.url)) return;
+    if (message?.type === "show-bot") minimizeDashboard();
+    if (message?.type === "preview-sound") playSound(message.sound);
   });
   app.whenReady().then(() => {
     // Shown while the dashboard is open; ⌘Q here quits everything, Edit gives copy/paste in the search box.
