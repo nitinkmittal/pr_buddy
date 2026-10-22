@@ -31,6 +31,12 @@ const MOUTHS = {
   sleepy: "M54 72 Q60 74 66 72",
 };
 const BUBBLE_MS = 7000;
+const THEME_KEY = "pr-buddy-theme";
+// [id, name, bg, accent] — swatch colours mirror themes.css.
+const THEMES = {
+  dark: [["night", "Night shift", "#14161d", "#8d95ff"], ["deepsea", "Deep sea", "#0d191e", "#4fd1c5"], ["ember", "Ember", "#19130f", "#f0a04b"]],
+  light: [["daylight", "Daylight", "#f3f5f8", "#3552f2"], ["meadow", "Meadow", "#eef3ea", "#2b7f52"], ["lilac", "Lilac", "#f5f1fa", "#7b45cf"]],
+};
 
 let state = null;
 let settings = null;
@@ -265,10 +271,13 @@ async function openFloatingBuddy() {
   }
   pipWindow = await documentPictureInPicture.requestWindow({ width: 340, height: 540 });
   const doc = pipWindow.document;
-  const link = doc.createElement("link");
-  link.rel = "stylesheet";
-  link.href = new URL("/static/style.css", location.href).href;
-  doc.head.append(link);
+  document.querySelectorAll('link[rel="stylesheet"]').forEach(el => {
+    const link = doc.createElement("link");
+    link.rel = "stylesheet";
+    link.href = el.href;
+    doc.head.append(link);
+  });
+  applyTheme(getSavedTheme(), doc);
   doc.title = document.title;
   doc.body.classList.add("pip");
   doc.body.append(buddyEl);
@@ -293,6 +302,44 @@ async function requestNotifications() {
   if (Notification.permission === "granted") {
     new Notification("🤖 PR Buddy", { body: "Alerts are on. I'll ping you when PRs need you." });
   }
+}
+
+/* Themes */
+
+function getSavedTheme() {
+  try { return localStorage.getItem(THEME_KEY) || "system"; } catch { return "system"; }
+}
+
+function applyTheme(theme, doc = document) {
+  if (theme === "system") delete doc.documentElement.dataset.theme;
+  else doc.documentElement.dataset.theme = theme;
+}
+
+function renderThemePicker() {
+  const current = getSavedTheme();
+  const renderOption = ([id, name, bg, accent]) =>
+    `<button class="theme-opt" role="menuitemradio" aria-checked="${id === current}" data-theme-id="${id}">
+      <span class="swatch" style="background:${bg}"><i style="background:${accent}"></i></span>${name}</button>`;
+  findEl("#theme-pop").innerHTML =
+    `<button class="theme-opt system" role="menuitemradio" aria-checked="${current === "system"}" data-theme-id="system">
+      <span class="swatch" style="background:linear-gradient(135deg,#f3f5f8 50%,#14161d 50%)"></span>Match system</button>
+    <h4>Dark</h4>${THEMES.dark.map(renderOption).join("")}
+    <h4>Light</h4>${THEMES.light.map(renderOption).join("")}`;
+}
+
+function selectTheme(theme) {
+  try { localStorage.setItem(THEME_KEY, theme); } catch { /* per-browser convenience only */ }
+  applyTheme(theme);
+  if (pipWindow) applyTheme(theme, pipWindow.document);
+  renderThemePicker();
+}
+
+function toggleThemePicker(open) {
+  const pop = findEl("#theme-pop");
+  const show = open ?? pop.hidden;
+  pop.hidden = !show;
+  findEl("#btn-theme").setAttribute("aria-expanded", String(show));
+  if (show) renderThemePicker();
 }
 
 /* Settings */
@@ -369,6 +416,13 @@ function bindUi() {
   findEl("#btn-notify").addEventListener("click", requestNotifications);
   findEl("#btn-refresh").addEventListener("click", () => fetch("/api/refresh", { method: "POST" }));
   findEl("#btn-clear").addEventListener("click", () => fetch("/api/events/clear", { method: "POST" }));
+  findEl("#btn-theme").addEventListener("click", e => { e.stopPropagation(); toggleThemePicker(); });
+  findEl("#theme-pop").addEventListener("click", e => {
+    const opt = e.target.closest("[data-theme-id]");
+    if (opt) selectTheme(opt.dataset.themeId);
+  });
+  document.addEventListener("click", e => { if (!e.target.closest(".theme-menu")) toggleThemePicker(false); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") toggleThemePicker(false); });
   findEl("#btn-settings").addEventListener("click", async () => { await loadSettings(); findEl("#settings-dialog").showModal(); });
   findEl("#settings-form").addEventListener("submit", async e => {
     if (e.submitter?.value !== "save") return;

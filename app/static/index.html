@@ -5,7 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>PR Buddy</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🤖</text></svg>">
+  <link rel="stylesheet" href="/static/themes.css">
   <link rel="stylesheet" href="/static/style.css">
+  <script>try { const t = localStorage.getItem("pr-buddy-theme"); if (t && t !== "system") document.documentElement.dataset.theme = t; } catch {}</script>
 </head>
 <body>
   <header class="topbar">
@@ -17,6 +19,10 @@
       <button id="btn-float" class="primary" title="Float the bot above all apps (Chrome / Edge)">⧉ Float bot</button>
       <button id="btn-notify" title="Enable macOS notifications">🔔 Enable alerts</button>
       <button id="btn-refresh" title="Poll GitHub now">↻ Refresh</button>
+      <div class="theme-menu">
+        <button id="btn-theme" aria-haspopup="true" aria-expanded="false" title="Change theme">◐ Theme</button>
+        <div id="theme-pop" class="theme-pop" role="menu" hidden></div>
+      </div>
       <button id="btn-settings" title="Settings">⚙ Settings</button>
     </nav>
   </header>
