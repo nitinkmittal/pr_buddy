@@ -98,7 +98,7 @@ button.link { border: none; background: none; padding: 0 4px; color: var(--muted
 .pr-row img { width: 32px; height: 32px; border-radius: 50%; background: var(--surface-2); }
 .pr-title { font-weight: 600; text-decoration: none; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pr-title:hover { text-decoration: underline; }
-.pr-meta { color: var(--muted); font-size: 12px; display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.pr-meta { color: var(--muted); font-size: 12px; display: flex; flex-wrap: wrap; gap: 4px 10px; overflow-wrap: anywhere; }
 .pr-row > div { min-width: 0; }
 .empty { padding: 22px 18px; color: var(--muted); text-align: center; }
 
@@ -212,4 +212,8 @@ input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent);
 .hint { margin: 0; color: var(--muted); font-size: 12px; }
 .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .notify-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px 14px; }
-@media (max-width: 520px) { .two-col { grid-template-columns: 1fr; } }
+@media (max-width: 520px) {
+  .two-col { grid-template-columns: 1fr; }
+  .pr-row { grid-template-columns: 32px minmax(0, 1fr); }
+  .pr-row > .chip { grid-column: 2; justify-self: start; }
+}
