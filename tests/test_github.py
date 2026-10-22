@@ -6,7 +6,8 @@ def test_parse_pull_request_flattens_graphql_node():
     node = {
         "id": "X", "number": 7, "title": "Add thing", "url": "u", "isDraft": False,
         "state": "OPEN", "createdAt": "c", "updatedAt": "u2",
-        "author": {"login": "alice", "avatarUrl": "a"},
+        "author": {"__typename": "User", "login": "alice", "avatarUrl": "a"},
+        "additions": 10, "deletions": 2, "changedFiles": 3,
         "repository": {"nameWithOwner": "org/repo"},
         "reviewDecision": "REVIEW_REQUIRED", "mergeable": "MERGEABLE", "totalCommentsCount": 4,
         "commits": {"nodes": [{"commit": {"oid": "sha1", "statusCheckRollup": {"state": "SUCCESS"}}}]},
@@ -18,6 +19,7 @@ def test_parse_pull_request_flattens_graphql_node():
     }
     pr = parse_pull_request(node)
     assert pr["repo"] == "org/repo"
+    assert not pr["is_bot"] and (pr["additions"], pr["deletions"], pr["changed_files"]) == (10, 2, 3)
     assert pr["checks"] == "SUCCESS" and pr["head_sha"] == "sha1"
     assert pr["pending_reviewers"] == ["bob", "team:core"]
     assert pr["reviews"] == [{"author": "carol", "state": "COMMENTED", "submitted_at": "t"}]
@@ -49,3 +51,9 @@ def test_settings_merge_ignores_unknown_and_clamps_interval():
     assert merged["poll_interval_seconds"] == 20
     assert "bogus" not in merged
     assert merged["notify"]["approved"] is False and merged["notify"]["review_requested"] is True
+
+
+def test_parse_pull_request_flags_bots():
+    node = {"id": "X", "number": 1, "title": "t", "url": "u", "repository": {"nameWithOwner": "o/r"},
+            "author": {"__typename": "Bot", "login": "dependabot"}}
+    assert parse_pull_request(node)["is_bot"]

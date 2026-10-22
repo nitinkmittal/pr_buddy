@@ -6,8 +6,9 @@ import httpx
 
 PR_FIELDS = """
   id number title url isDraft state createdAt updatedAt
-  author { login avatarUrl }
+  author { __typename login avatarUrl }
   repository { nameWithOwner }
+  additions deletions changedFiles
   reviewDecision
   mergeable
   totalCommentsCount
@@ -72,6 +73,10 @@ def parse_pull_request(node: dict) -> dict:
         "repo": node["repository"]["nameWithOwner"],
         "author": author.get("login", "ghost"),
         "author_avatar": author.get("avatarUrl"),
+        "is_bot": author.get("__typename") == "Bot" or author.get("login", "").endswith("[bot]"),
+        "additions": node.get("additions") or 0,
+        "deletions": node.get("deletions") or 0,
+        "changed_files": node.get("changedFiles") or 0,
         "is_draft": node.get("isDraft", False),
         "created_at": node.get("createdAt"),
         "updated_at": node.get("updatedAt"),
