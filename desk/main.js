@@ -113,6 +113,7 @@ function openDashboard(requested = SERVER) {
   }
   // Show in the Dock and app switcher only while the dashboard is open.
   app.dock?.show();
+  app.dock?.setIcon(path.join(__dirname, "icon.png"));
   if (dashboard.isMinimized()) dashboard.restore();
   dashboard.show();
   app.focus({ steal: true });
