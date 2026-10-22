@@ -25,10 +25,11 @@ PR_FIELDS = """
 
 # Search returns IDs only: heavy fields make GitHub search silently drop results.
 SEARCH_QUERY = """
-query($reviewQuery: String!, $mineQuery: String!) {
+query($reviewQuery: String!, $reviewedQuery: String!, $mineQuery: String!) {
   viewer { login avatarUrl }
   rateLimit { remaining resetAt }
   toReview: search(query: $reviewQuery, type: ISSUE, first: 100) { issueCount nodes { ... on PullRequest { id } } }
+  reviewed: search(query: $reviewedQuery, type: ISSUE, first: 100) { issueCount nodes { ... on PullRequest { id } } }
   mine: search(query: $mineQuery, type: ISSUE, first: 100) { issueCount nodes { ... on PullRequest { id } } }
 }
 """
@@ -58,11 +59,14 @@ class PartialResultsError(GitHubError):
     """GitHub search dropped results; the caller should keep its last snapshot."""
 
 
-def build_search_queries(settings: dict) -> tuple[str, str]:
+def build_search_queries(settings: dict) -> tuple[str, str, str]:
+    """Searches for: waiting on my review, already reviewed by me (and not waiting on me again), authored by me."""
     base = "is:pr is:open archived:false"
     review_filter = "review-requested:@me" if settings["include_team_requests"] else "user-review-requested:@me"
     draft_filter = "" if settings["include_drafts"] else " draft:false"
-    return f"{base} {review_filter}{draft_filter}", f"{base} author:@me"
+    # GitHub drops my review request once I review, so these would otherwise vanish from the dashboard.
+    reviewed = f"{base} reviewed-by:@me -author:@me -{review_filter}"
+    return f"{base} {review_filter}{draft_filter}", reviewed, f"{base} author:@me"
 
 
 # GitHub check-run and commit-status states, grouped the way the dashboard shows them.
@@ -216,14 +220,15 @@ class GitHubClient:
 
     async def search_ids(self, settings: dict) -> tuple[dict, dict[str, list[str]]]:
         """Search until both lists are complete; GitHub drops results on roughly 1 in 10 calls."""
-        review_query, mine_query = build_search_queries(settings)
+        review_query, reviewed_query, mine_query = build_search_queries(settings)
+        variables = {"reviewQuery": review_query, "reviewedQuery": reviewed_query, "mineQuery": mine_query}
         missing = ""
         for attempt in range(SEARCH_ATTEMPTS):
             if attempt:
                 await asyncio.sleep(RETRY_DELAY_SECONDS / 2)
-            data = await self.run_query(SEARCH_QUERY, {"reviewQuery": review_query, "mineQuery": mine_query})
+            data = await self.run_query(SEARCH_QUERY, variables)
             id_lists, missing = {}, ""
-            for key in ("toReview", "mine"):
+            for key in ("toReview", "reviewed", "mine"):
                 ids = list(dict.fromkeys(n["id"] for n in data[key]["nodes"] if n and n.get("id")))
                 expected = min(data[key]["issueCount"], SEARCH_LIMIT)
                 if len(ids) < expected:
@@ -235,7 +240,7 @@ class GitHubClient:
 
     async def fetch_dashboard(self, settings: dict) -> dict:
         data, id_lists = await self.search_ids(settings)
-        details = await self.fetch_details(list(dict.fromkeys(id_lists["toReview"] + id_lists["mine"])))
+        details = await self.fetch_details(list(dict.fromkeys(id_lists["toReview"] + id_lists["reviewed"] + id_lists["mine"])))
 
         def parse_ids(key: str) -> list[dict]:
             prs = [parse_pull_request(details[i]) for i in id_lists[key] if i in details]
@@ -245,6 +250,7 @@ class GitHubClient:
             "viewer": data["viewer"],
             "rate_limit": data["rateLimit"],
             "to_review": parse_ids("toReview"),
+            "reviewed": parse_ids("reviewed"),
             "mine": parse_ids("mine"),
         }
 

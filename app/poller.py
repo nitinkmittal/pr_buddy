@@ -12,8 +12,10 @@ from .tracker import (
     build_closed_events,
     build_mine_events,
     build_review_list_events,
+    build_reviewed_events,
     carry_missing_prs,
     carry_unknown_mergeable,
+    index_by_id,
     list_removed_prs,
     resolve_pr_status,
 )
@@ -37,7 +39,7 @@ class Poller:
         self.subscribers: set[asyncio.Queue] = set()
         self.desk_clients = 0
         self.wake = asyncio.Event()
-        self.snapshot = {"viewer": None, "to_review": [], "mine": [], "rate_limit": None}
+        self.snapshot = {"viewer": None, "to_review": [], "reviewed": [], "mine": [], "rate_limit": None}
         self.events: list[dict] = []
         self.last_poll: str | None = None
         self.error: str | None = None
@@ -67,6 +69,7 @@ class Poller:
             "viewer": self.snapshot["viewer"],
             "rate_limit": self.snapshot["rate_limit"],
             "to_review": self.snapshot["to_review"],
+            "reviewed": self.snapshot.get("reviewed", []),
             "mine": mine,
             "events": self.events,
             "last_poll": self.last_poll,
@@ -98,13 +101,16 @@ class Poller:
         fresh = await client.fetch_dashboard(settings)
         viewer = fresh["viewer"]["login"]
         fresh["scope"] = build_scope_key(settings)
-        for key in ("to_review", "mine"):
+        for key in ("to_review", "reviewed", "mine"):
             fresh[key] = carry_unknown_mergeable(self.snapshot.get(key, []), fresh[key])
         new_events: list[dict] = []
         # Diff only against a comparable baseline: same user and same filters, else just reset.
         same_viewer = self.snapshot["viewer"] and self.snapshot["viewer"]["login"] == viewer
         if self.has_baseline and same_viewer and self.snapshot.get("scope") == fresh["scope"]:
             fresh["to_review"] = carry_missing_prs(self.snapshot["to_review"], fresh["to_review"])
+            # A PR leaving "to review" because I reviewed it lands in "reviewed"; don't carry it in both.
+            fresh["to_review"] = [pr for pr in fresh["to_review"] if pr["id"] not in index_by_id(fresh.get("reviewed", []))]
+            fresh["reviewed"] = carry_missing_prs(self.snapshot.get("reviewed", []), fresh.get("reviewed", []))
             removed = list_removed_prs(self.snapshot["mine"], fresh["mine"])
             if removed:
                 states = await client.fetch_pr_states([pr["id"] for pr in removed])
@@ -113,6 +119,7 @@ class Poller:
                 new_events += build_closed_events(removed, states)
             new_events += build_review_list_events(self.snapshot["to_review"], fresh["to_review"])
             new_events += build_mine_events(self.snapshot["mine"], fresh["mine"], viewer)
+            new_events += build_reviewed_events(self.snapshot.get("reviewed", []), fresh.get("reviewed", []))
         notify = settings["notify"]
         new_events = [e for e in new_events if notify.get(e["type"], True)]
         self.snapshot = fresh

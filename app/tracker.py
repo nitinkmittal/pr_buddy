@@ -34,6 +34,16 @@ def build_review_list_events(prev: list[dict], curr: list[dict]) -> list[dict]:
     return events
 
 
+def build_reviewed_events(prev: list[dict], curr: list[dict]) -> list[dict]:
+    """PRs I've already reviewed: tell me when the author pushes again, so I know to take another look."""
+    before = index_by_id(prev)
+    return [
+        create_event("new_commits", pr, f"{pr['author']} pushed new commits after your review")
+        for pr in curr
+        if (old := before.get(pr["id"])) and old["head_sha"] and pr["head_sha"] != old["head_sha"]
+    ]
+
+
 def build_new_review_events(old: dict, pr: dict, viewer: str) -> list[dict]:
     seen = {(r["author"], r["submitted_at"]) for r in old["reviews"]}
     events = []

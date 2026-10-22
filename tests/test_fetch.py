@@ -26,11 +26,13 @@ class FakeClient(GitHubClient):
                 return {
                     "viewer": {"login": "me"}, "rateLimit": {"remaining": 1, "resetAt": "x"},
                     "toReview": {"issueCount": self.review_count, "nodes": [{"id": i} for i in self.review_ids[:1]]},
+                    "reviewed": {"issueCount": 0, "nodes": []},
                     "mine": {"issueCount": 0, "nodes": []},
                 }
             return {
                 "viewer": {"login": "me"}, "rateLimit": {"remaining": 1, "resetAt": "x"},
                 "toReview": {"issueCount": self.review_count, "nodes": [{"id": i} for i in self.review_ids]},
+                "reviewed": {"issueCount": 0, "nodes": []},
                 "mine": {"issueCount": len(self.mine_ids), "nodes": [{"id": i} for i in self.mine_ids]},
             }
         self.detail_calls.append(variables["ids"])

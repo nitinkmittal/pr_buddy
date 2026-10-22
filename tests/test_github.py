@@ -48,8 +48,9 @@ def test_repo_filters():
 
 def test_search_queries_follow_settings():
     settings = dict(DEFAULT_SETTINGS, include_team_requests=False, include_drafts=False)
-    review, mine = build_search_queries(settings)
+    review, reviewed, mine = build_search_queries(settings)
     assert "user-review-requested:@me" in review and "draft:false" in review
+    assert "reviewed-by:@me" in reviewed and "-user-review-requested:@me" in reviewed and "-author:@me" in reviewed
     assert "author:@me" in mine
 
 
