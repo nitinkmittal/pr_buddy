@@ -21,6 +21,20 @@ fail() {
   exit 1
 }
 
+# One start at a time (e.g. the app double-clicked, or login item + manual launch); a stale lock expires.
+acquire_lock() {
+  mkdir -p tmp
+  for _ in $(seq 1 120); do
+    if mkdir tmp/start.lock 2>/dev/null; then
+      trap 'rmdir tmp/start.lock 2>/dev/null' EXIT
+      return
+    fi
+    [ -n "$(find tmp/start.lock -maxdepth 0 -mmin +3 2>/dev/null)" ] && rmdir tmp/start.lock 2>/dev/null
+    sleep 1
+  done
+  fail "Another PR Buddy start seems stuck. Delete tmp/start.lock and try again."
+}
+
 check_docker() {
   command -v docker >/dev/null || fail "Docker Desktop isn't installed. Get it from https://www.docker.com/products/docker-desktop/"
   docker info >/dev/null 2>&1 && return
@@ -82,6 +96,7 @@ start_desk() {
   echo "Desk bot started. Right-click it for options; 'Quit PR Buddy' stops everything."
 }
 
+acquire_lock
 PORT="${PR_BUDDY_PORT:-8787}"
 check_docker
 export_corporate_ca

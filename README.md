@@ -8,24 +8,44 @@ A little bot that floats on top of your Mac apps and keeps you posted on:
 The server runs in Docker and polls GitHub with your `GH_TOKEN`. On your Mac, a small **desk bot** floats on top of every
 app with no window frame, and the full dashboard is a web page. Updates also arrive as **native macOS notifications**.
 
-## Quick start
+## Install (once)
+
+You need a Mac with **[Docker Desktop](https://www.docker.com/products/docker-desktop/)** and **Node.js**
+(`brew install --cask docker node`). Then:
 
 ```bash
-./start.sh          # starts the Docker server and the desk bot, and opens the dashboard window
-./start.sh --no-desk --no-open   # server only
-./stop.sh           # stops the desk bot and the server (settings and state are kept in ./data)
+git clone <this repo> pr-buddy && cd pr-buddy
+./setup.sh
 ```
 
-`start.sh` picks up a token in this order:
+`setup.sh` walks you through everything and finishes with PR Buddy running:
 
-1. `GH_TOKEN` in your shell or in `.env` (created from `.env.example` on first run)
-2. Your GitHub CLI login (`gh auth token`). Nothing is written to disk.
+1. Checks Docker Desktop and Node.js are installed, and says how to get them if not.
+2. Sets up GitHub access. It uses your GitHub CLI login (`gh auth login`) if you have one; otherwise it asks for a
+   token, checks it with GitHub, and saves it to `.env`, readable only by you. Create a token
+   [here](https://github.com/settings/tokens): classic with `repo` scope, or fine-grained with *Pull requests: read* and
+   *Metadata: read*. If your org uses SSO, authorize the token for it.
+3. Installs the desk bot.
+4. Adds **PR Buddy** to `~/Applications`.
+5. Asks whether to start PR Buddy when you log in.
 
-The token needs the classic `repo` scope, or fine-grained **Pull requests: read** + **Metadata: read** on the repos you care about.
-If your org uses SSO, authorize the token for the org.
+Behind a corporate proxy like Zscaler, the root certificate is picked up from your keychain automatically.
 
-> Use `./start.sh` rather than a bare `docker compose up`. If the token only comes from `gh`, plain compose won't see it
-> (the bot goes dizzy and shows a "GH_TOKEN is not set" banner).
+## Everyday use
+
+| To… | Do this |
+| --- | --- |
+| **Open** | Spotlight or Launchpad → **PR Buddy**, or drag it to your Dock. It starts Docker Desktop if needed, then the bot and the dashboard. No terminal involved. |
+| **Use** | Click the bot to expand it, click again for the dashboard. Right-click for options. |
+| **Quit** | Right-click the bot → **Quit PR Buddy**, or **⌘Q** in the dashboard. This stops everything, including the server. |
+| **Start at login** | `./setup.sh --login` (or `--no-login` to turn it off). At login only the bot appears. |
+| **Update** | `git pull`, then open PR Buddy again. It rebuilds what changed. |
+| **Uninstall** | `./uninstall.sh` removes the app, login item, container and image. Add `--purge` to also delete settings, history and the saved token. |
+
+If PR Buddy can't start, a dialog says why (for example "Docker Desktop isn't installed") and links to the log.
+
+From a terminal, `./start.sh` and `./stop.sh` do the same as opening and quitting. `./start.sh --no-desk` skips the
+bot and opens the dashboard in your browser instead.
 
 ## The desk bot
 
@@ -106,14 +126,9 @@ Port: set `PR_BUDDY_PORT` in `.env` (default `8787`). The server listens on `127
 
 ## Corporate proxies (Zscaler etc.)
 
-If HTTPS is intercepted, drop your root CA into `certs/` as a `.crt` file, e.g. `certs/zscaler.crt`, and re-run `./start.sh`.
-The image trusts it for both `pip install` and GitHub API calls. `certs/*.crt` is git-ignored.
-
-## Running all the time
-
-The container uses `restart: unless-stopped`, so it comes back whenever Docker Desktop starts.
-Turn on *Docker Desktop → Settings → General → Start Docker Desktop when you sign in*, and keep the dashboard as a pinned Chrome tab.
-State is saved between restarts, so changes that happened while it was down still show up as alerts on the next poll.
+If HTTPS is intercepted, the container must trust your company's root certificate. `start.sh` exports *Zscaler Root CA*
+from the system keychain into `certs/` automatically. For another proxy, put its root certificate in `certs/` as a `.crt`
+file. `certs/*.crt` is git-ignored.
 
 ## How it works
 
