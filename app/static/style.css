@@ -127,9 +127,11 @@ select { cursor: pointer; }
 
 /* PR rows */
 .pr-list, .activity-list, .mini-list { list-style: none; margin: 0; padding: 0; }
-/* Rows and the header share one grid so the status columns line up for scanning. */
+/* Rows and the header share one grid so the status columns line up for scanning.
+   Extra width is shared out: the status columns grow too, instead of the title soaking it all up. */
 .pr-row, .pr-head {
-  display: grid; grid-template-columns: 34px minmax(0, 1fr) 196px 104px 124px 84px; column-gap: 14px;
+  display: grid; column-gap: 18px;
+  grid-template-columns: 34px minmax(240px, 3.2fr) minmax(200px, 2.6fr) minmax(104px, 1fr) minmax(112px, .8fr) minmax(76px, .5fr);
   align-items: center; padding: 12px 16px; border-top: 1px solid var(--border);
 }
 .pr-row:first-child, .pr-head + .pr-row { border-top: none; }
@@ -150,7 +152,13 @@ select { cursor: pointer; }
 
 .cell-reviews { flex-direction: column; align-items: flex-start; gap: 3px; }
 .cell-line { display: flex; align-items: center; gap: 8px; max-width: 100%; }
-.rv-names { display: block; max-width: 100%; font-size: 11.5px; font-weight: 500; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Up to two lines of names; the cell's tooltip has the full list if even that's not enough. */
+.rv-names {
+  max-width: 100%; font-size: 11.5px; font-weight: 500; color: var(--muted); line-height: 1.45;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.cell-stack { flex-direction: column; align-items: flex-start; gap: 3px; }
+.st-sub { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
 
 /* Reviewer avatars: ring colour = that reviewer's verdict; dimmed = hasn't reviewed yet. */
 .rv-stack { display: inline-flex; padding-left: 4px; }
@@ -164,7 +172,7 @@ select { cursor: pointer; }
 .rv-PENDING { --ring: var(--muted); opacity: .6; }
 .rv-team, .rv-more { display: grid; place-items: center; font-size: 9.5px; font-weight: 700; color: var(--muted); }
 
-@container (max-width: 860px) {
+@container (max-width: 880px) {
   .pr-head { display: none; }
   .pr-row { grid-template-columns: 34px minmax(0, 1fr); row-gap: 8px; }
   .pr-status { display: flex; flex-wrap: wrap; gap: 6px 16px; grid-column: 2; }

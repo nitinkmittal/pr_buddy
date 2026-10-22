@@ -11,7 +11,7 @@ const DASHBOARD_TABS = new Set(["review", "mine", "activity"]);
 const SIZES = { icon: [112, 124], peek: [400, 124], card: [360, 600] };
 const RETRY_MS = 5000;
 const CHIRP = "/System/Library/Sounds/Tink.aiff";
-const DASHBOARD_SIZE = { width: 1320, height: 900 };
+const DASHBOARD_SIZE = { width: 1500, height: 950 };
 const REPO_ROOT = path.join(__dirname, "..");
 const STOP_TIMEOUT_MS = 20000;
 

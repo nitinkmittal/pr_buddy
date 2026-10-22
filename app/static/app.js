@@ -242,6 +242,11 @@ function summarizeReviews(pr) {
   return ["muted", "–", "No reviewers", tip];
 }
 
+function describeOtherChecks(c, headline) {
+  return [["failing", c.failed], ["running", c.running], ["passed", c.passed], ["skipped", c.skipped]]
+    .filter(([word, n]) => n && word !== headline).map(([word, n]) => `${n} ${word}`).join(", ");
+}
+
 function summarizeChecks(pr) {
   const c = pr.check_counts;
   if (c) {
@@ -276,6 +281,15 @@ function countUnresolved(pr) {
 
 function sortReviewers(reviewers) {
   return [...reviewers].sort((a, b) => REVIEW_ORDER.indexOf(a.state) - REVIEW_ORDER.indexOf(b.state));
+}
+
+// Second line under the checks headline, e.g. "3 passed, 2 skipped" under "1 failing".
+function renderCheckDetail(pr, checks) {
+  const c = pr.check_counts;
+  if (!c) return "";
+  const headline = checks[2].split(" ").pop();
+  const rest = describeOtherChecks(c, headline === "Skipped" ? "skipped" : headline);
+  return rest ? `<span class="st-sub">${escapeHtml(rest)}</span>` : "";
 }
 
 function renderStatus([tone, icon, label, tip]) {
@@ -319,11 +333,7 @@ function renderReviewerNames(pr) {
     parts.push(`<span class="st-warn">💬 ${escapeHtml(login === viewer ? "you" : login)} (${n} unresolved)</span>`);
   });
   const stillWaiting = waiting.filter(r => !threads[r.login]);
-  if (stillWaiting.length) {
-    parts.push(parts.length
-      ? `<span class="st-muted">+${stillWaiting.length} waiting</span>`
-      : `<span class="st-muted">waiting on ${escapeHtml(stillWaiting.map(nameOf).join(", "))}</span>`);
-  }
+  if (stillWaiting.length) parts.push(`<span class="st-muted">waiting on ${escapeHtml(stillWaiting.map(nameOf).join(", "))}</span>`);
   return parts.length ? `<span class="rv-names">${parts.join(", ")}</span>` : "";
 }
 
@@ -342,7 +352,7 @@ function renderPrRow(pr, kind) {
     <div class="pr-status">
       <span class="cell cell-reviews" title="${escapeHtml(reviews[3])}">
         <span class="cell-line">${renderStatus(reviews)}${renderReviewerAvatars(pr)}</span>${renderReviewerNames(pr)}</span>
-      <span class="cell">${renderStatus(checks)}</span>
+      <span class="cell cell-stack" title="${escapeHtml(checks[3])}">${renderStatus(checks)}${renderCheckDetail(pr, checks)}</span>
       <span class="cell">${renderStatus(summarizeState(pr, reviews, checks))}</span>
       <span class="cell">${renderSize(pr)}</span>
     </div></li>`;
