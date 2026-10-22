@@ -111,7 +111,7 @@ class Poller:
             settings = settings_store.load_settings()
             token = get_token()
             if not token:
-                self.error = "GH_TOKEN is not set. Add it to .env and restart the container."
+                self.error = "GH_TOKEN is not set. Start with ./start.sh (uses your gh login) or add GH_TOKEN to .env."
             else:
                 key = (token, settings["github_graphql_url"])
                 if client_key != key:
