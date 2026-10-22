@@ -20,6 +20,7 @@ PR_FIELDS = """
     nodes { requestedReviewer { __typename ... on User { login avatarUrl } ... on Team { slug } } }
   }
   latestReviews(first: 20) { nodes { author { login avatarUrl } state submittedAt } }
+  reviewThreads(first: 100) { nodes { isResolved comments(first: 1) { nodes { author { login } } } } }
 """
 
 # Search returns IDs only: heavy fields make GitHub search silently drop results.
@@ -86,6 +87,18 @@ def count_checks(rollup: dict) -> dict | None:
     return counts
 
 
+def count_unresolved_threads(thread_nodes: list[dict]) -> dict[str, int]:
+    """Open review conversations per person who started them; comments asking for changes often live here."""
+    counts: dict[str, int] = {}
+    for thread in thread_nodes:
+        if thread.get("isResolved"):
+            continue
+        first = ((thread.get("comments") or {}).get("nodes") or [{}])[0]
+        login = (first.get("author") or {}).get("login", "ghost")
+        counts[login] = counts.get(login, 0) + 1
+    return counts
+
+
 def build_reviewers(review_nodes: list[dict], request_nodes: list[dict]) -> list[dict]:
     """One entry per reviewer with their current state; a pending (re-)request wins over an older review."""
     reviewers: dict[str, dict] = {}
@@ -141,6 +154,7 @@ def parse_pull_request(node: dict) -> dict:
         "checks": rollup.get("state"),
         "check_counts": count_checks(rollup),
         "reviewers": build_reviewers(review_nodes, request_nodes),
+        "unresolved_threads": count_unresolved_threads((node.get("reviewThreads") or {}).get("nodes") or []),
         "pending_reviewers": reviewers,
         "reviews": reviews,
     }

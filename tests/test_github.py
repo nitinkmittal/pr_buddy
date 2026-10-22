@@ -1,4 +1,11 @@
-from app.github import build_reviewers, build_search_queries, check_repo_allowed, count_checks, parse_pull_request
+from app.github import (
+    build_reviewers,
+    build_search_queries,
+    check_repo_allowed,
+    count_checks,
+    count_unresolved_threads,
+    parse_pull_request,
+)
 from app.settings import DEFAULT_SETTINGS, merge_settings, validate_settings
 
 
@@ -97,3 +104,10 @@ def test_build_reviewers_merges_reviews_and_requests():
     assert by_login["bob"]["state"] == "PENDING"  # re-requested after requesting changes
     assert by_login["core"] == {"login": "core", "avatar": None, "state": "PENDING", "is_team": True}
     assert "dan" not in by_login
+
+
+def test_count_unresolved_threads_by_author():
+    def thread(login, resolved):
+        return {"isResolved": resolved, "comments": {"nodes": [{"author": {"login": login}}]}}
+    threads = [thread("kshitij", False), thread("kshitij", False), thread("kshitij", True), thread("claude", False), {"isResolved": False, "comments": {"nodes": []}}]
+    assert count_unresolved_threads(threads) == {"kshitij": 2, "claude": 1, "ghost": 1}
