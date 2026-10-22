@@ -225,7 +225,7 @@ body.pip[data-level="icon"] .bot { width: 100%; height: auto; }
 body.pip[data-level="icon"] .bot-badge { top: 10%; right: -2%; }
 /* Desk mode: transparent native window; only the bot (and its bubble/card) is visible */
 html:has(body.desk), body.desk { background: transparent !important; }
-body.desk .buddy { background: transparent; }
+body.desk .buddy { background: transparent; user-select: none; -webkit-user-select: none; }
 body.desk[data-level="icon"] .buddy,
 body.desk[data-level="peek"] .buddy { padding: 4px 6px; justify-content: center; }
 body.desk[data-level="icon"] .bot-wrap { width: 100px; }

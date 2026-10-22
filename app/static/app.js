@@ -57,9 +57,10 @@ let pipWindow = null;
 let audioCtx = null;
 let floatLevel = "icon";
 const miniMode = new URLSearchParams(location.search).has("mini");
-// Desk mode: rendered inside the native PR Buddy.app window, which owns size, alerts and sound.
+// Desk mode: rendered inside the desk app's frameless window, which owns size, alerts and sound.
 const deskMode = new URLSearchParams(location.search).has("desk");
-const nativeBridge = window.webkit?.messageHandlers?.buddy;
+const nativeBridge = window.prBuddyNative;
+const DRAG_THRESHOLD_PX = 3;
 let ui = loadUiState();
 
 const findEl = (sel, root = document) => root.querySelector(sel);
@@ -836,17 +837,49 @@ function applyMiniMode() {
   document.body.dataset.level = floatLevel;
 }
 
-// Called by the desk app: which side of the bot has room for the bubble/card.
-window.setDeskSide = side => { document.body.dataset.side = side; };
+// Commands from the desk app: which side has room for the bubble/card, or a level change from its menu.
+function listenToDeskApp() {
+  nativeBridge?.onCommand?.(cmd => {
+    if (cmd.type === "side") document.body.dataset.side = cmd.side;
+    if (cmd.type === "level") setFloatLevel(cmd.level);
+  });
+}
 
-// Called by the desk app: the native window swallows mouse events and replays clicks here.
-window.handleNativeClick = (x, y) => {
-  const el = document.elementFromPoint(x, y);
-  if (!el) return;
-  const control = el.closest("a, button, input, label");
-  if (control) control.click();
-  else el.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-};
+// The desk window has no title bar, so dragging the bot moves the window.
+function bindDeskDrag() {
+  if (!deskMode) return;
+  let start = null;
+  let dragging = false;
+  let suppressClick = false;
+  buddyEl.addEventListener("pointerdown", e => {
+    if (e.button === 0 && !e.target.closest(".buddy-lists, a, button")) start = { x: e.screenX, y: e.screenY, id: e.pointerId };
+  });
+  buddyEl.addEventListener("pointermove", e => {
+    if (!start) return;
+    if (!dragging && Math.hypot(e.screenX - start.x, e.screenY - start.y) > DRAG_THRESHOLD_PX) {
+      dragging = true;
+      // Capture only once dragging, so ordinary clicks keep their real target.
+      buddyEl.setPointerCapture(start.id);
+      postToNative({ type: "drag-start" });
+    }
+    if (dragging) postToNative({ type: "drag-move" });
+  });
+  buddyEl.addEventListener("pointerup", () => {
+    if (dragging) {
+      postToNative({ type: "drag-end" });
+      // Swallow only the click that ends this drag.
+      suppressClick = true;
+      setTimeout(() => { suppressClick = false; }, 50);
+    }
+    start = null;
+    dragging = false;
+  });
+  buddyEl.addEventListener("click", e => {
+    if (!suppressClick) return;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+  }, true);
+}
 
 function applyTabFromUrl() {
   const tab = new URLSearchParams(location.search).get("tab");
@@ -859,6 +892,8 @@ function collapseFacetsOnSmallScreens() {
 
 applyMiniMode();
 applyTabFromUrl();
+bindDeskDrag();
+listenToDeskApp();
 collapseFacetsOnSmallScreens();
 bindUi();
 updateNotifyButton();
