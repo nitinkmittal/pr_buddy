@@ -12,3 +12,11 @@ services:
       - "127.0.0.1:${PR_BUDDY_PORT:-8787}:8765"
     volumes:
       - ./data:/data
+    # Least privilege: only /data (and a small /tmp) are writable, no Linux capabilities, no privilege escalation.
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
