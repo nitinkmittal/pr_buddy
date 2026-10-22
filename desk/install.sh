@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
-# Install Electron for the desk bot. Falls back to a checksum-verified manual unzip when
-# Electron's own extractor silently fails (seen with newer Node versions).
+# Install Electron for the desk bot. Falls back to Electron's installer, then to a checksum-verified
+# manual unzip when the extractor silently fails (seen with older Electron on newer Node).
 set -euo pipefail
 cd "$(dirname "$0")"
 
 npm install --no-audit --no-fund
+[ -f node_modules/electron/path.txt ] && exit 0
+
+# npm may skip the (approved) postinstall after a version bump; run Electron's own installer, which verifies checksums.
+node node_modules/electron/install.js || true
 [ -f node_modules/electron/path.txt ] && exit 0
 
 VERSION=$(node -p "require('./node_modules/electron/package.json').version")
