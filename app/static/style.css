@@ -72,6 +72,7 @@ select { cursor: pointer; }
   .layout { grid-template-columns: minmax(0, 1fr); padding: 16px; gap: 16px; }
   .sidebar { position: static; max-height: none; }
   .topbar { padding: 10px 16px; }
+  .theme-pop { position: fixed; top: 64px; left: 16px; right: 16px; width: auto; }
 }
 
 /* Facets */
@@ -93,8 +94,9 @@ select { cursor: pointer; }
 .facet-list .n { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
 /* Soft fill shows each value's share of the list, set inline as --share */
 .facet-list label {
-  background: linear-gradient(to right, color-mix(in srgb, var(--accent) 13%, transparent) calc(var(--share, 0) * 100%), transparent 0) no-repeat;
+  background: linear-gradient(to right, color-mix(in srgb, var(--accent) 8%, transparent) calc(var(--share, 0) * 100%), transparent 0) no-repeat;
 }
+.facet-list label:has(input:checked) .name { font-weight: 700; color: var(--accent); }
 .facet-list label:hover { background-color: var(--surface-2); }
 .facet-list input { accent-color: var(--accent); margin: 0; }
 .facet-more { padding: 2px 6px 6px; }

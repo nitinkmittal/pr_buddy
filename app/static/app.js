@@ -41,7 +41,7 @@ const THEMES = {
   light: [["daylight", "Daylight", "#f3f5f8", "#3552f2"], ["meadow", "Meadow", "#eef3ea", "#2b7f52"], ["lilac", "Lilac", "#f5f1fa", "#7b45cf"]],
 };
 const DATE_RANGE_LABELS = { 1: "in the last 24 hours", 7: "in the last 7 days", 30: "in the last 30 days", older7: "more than 7 days ago" };
-const STATUS_FILTER_LABELS = { needs_me: "Needs me", waiting_review: "Awaiting review", approved: "Ready to merge", trouble: "Failing, conflict or changes requested", draft: "Draft" };
+const STATUS_FILTER_LABELS = { needs_me: "Needs me", waiting_review: "Awaiting review", approved: "Ready to merge", trouble: "Needs fixing", draft: "Draft" };
 const DEFAULT_FILTERS = {
   search: "", repos: [], authors: [], dateField: "updated_at", dateRange: "any",
   from: "", to: "", status: "all", hideBots: false, sort: "updated_desc",
@@ -161,7 +161,7 @@ function checkItemMatch(item, f, tab, skip) {
   }
   if (skip !== "repos" && f.repos.length && !f.repos.includes(item.repo)) return false;
   if (skip !== "authors" && f.authors.length && !f.authors.includes(item.author)) return false;
-  if (f.hideBots && item.is_bot) return false;
+  if (tab === "review" && f.hideBots && item.is_bot) return false;
   if (!checkDateMatch(tab === "activity" ? item.created_at : item[f.dateField], f)) return false;
   return tab !== "mine" || checkStatusMatch(item, f.status);
 }
@@ -279,7 +279,8 @@ function syncFilterControls(f) {
   findEl("#f-status").hidden = ui.tab !== "mine";
   findEl("#f-sort").hidden = ui.tab === "activity";
   findEl("#f-date-field").hidden = ui.tab === "activity";
-  findEl("#f-hide-bots").closest("label").hidden = ui.tab === "activity";
+  findEl("#f-hide-bots").closest("label").hidden = ui.tab !== "review";
+  findEl("#facet-authors-box").hidden = ui.tab === "mine";
 }
 
 function describeActiveFilters(f) {
@@ -289,12 +290,23 @@ function describeActiveFilters(f) {
   f.authors.forEach(a => chips.push([`authors:${a}`, a]));
   if (f.dateRange !== "any") {
     const field = ui.tab === "activity" ? "Happened" : (f.dateField === "created_at" ? "Opened" : "Updated");
-    const range = f.dateRange === "custom" ? `between ${f.from || "…"} and ${f.to || "…"}` : DATE_RANGE_LABELS[f.dateRange];
+    const range = f.dateRange === "custom" ? describeCustomRange(f) : DATE_RANGE_LABELS[f.dateRange];
     chips.push(["date", `${field} ${range}`]);
   }
   if (ui.tab === "mine" && f.status !== "all") chips.push(["status", STATUS_FILTER_LABELS[f.status]]);
-  if (ui.tab !== "activity" && f.hideBots) chips.push(["bots", "Bots hidden"]);
+  if (ui.tab === "review" && f.hideBots) chips.push(["bots", "Bots hidden"]);
   return chips;
+}
+
+function formatShortDate(ymd) {
+  return new Date(`${ymd}T00:00:00`).toLocaleDateString([], { month: "short", day: "numeric" });
+}
+
+function describeCustomRange(f) {
+  if (f.from && f.to) return `between ${formatShortDate(f.from)} and ${formatShortDate(f.to)}`;
+  if (f.from) return `since ${formatShortDate(f.from)}`;
+  if (f.to) return `before ${formatShortDate(f.to)}`;
+  return "any time";
 }
 
 function removeFilter(key) {
@@ -750,7 +762,12 @@ function applyMiniMode() {
   if (new URLSearchParams(location.search).has("mini")) document.body.classList.add("pip", "mini");
 }
 
+function collapseFacetsOnSmallScreens() {
+  if (matchMedia("(max-width: 860px)").matches) document.querySelectorAll(".facet").forEach(d => { d.open = false; });
+}
+
 applyMiniMode();
+collapseFacetsOnSmallScreens();
 bindUi();
 updateNotifyButton();
 loadSettings().catch(() => {});
