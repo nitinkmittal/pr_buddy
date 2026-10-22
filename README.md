@@ -144,10 +144,30 @@ So numbers don't flicker and you don't get false alerts.
 - `app/static/`: the UI (no build step)
 - `desk/`: the desk bot (`main.js` bot and dashboard windows, `preload.js` bridge, `install.sh`)
 
+## Security
+
+PR Buddy holds a GitHub token, so it's locked down:
+
+- **Local only.** The server listens on `127.0.0.1` and rejects requests whose `Host` isn't `localhost`/`127.0.0.1`
+  (blocks DNS-rebinding sites). Changes (POST/PUT) from other websites' origins are refused.
+- **Token stays with GitHub.** The GraphQL endpoint must be `https://`. Settings are type-checked and bad input is
+  rejected with a message instead of being saved.
+- **Browser hardening.** A Content-Security-Policy allows scripts only from PR Buddy itself. Every value from GitHub is
+  escaped, and only `http(s)` links are rendered.
+- **Desk app.** Its windows are sandboxed and can't navigate away from PR Buddy. Only `http(s)` links are handed to the
+  OS. Messages are accepted only from the bot's own page. Browser permissions other than notifications are denied.
+- **Container.** It runs as a non-root user on a read-only filesystem, with all Linux capabilities dropped and
+  `no-new-privileges`.
+- **Dependencies.** Versions are pinned. `pip-audit` and `npm audit` were clean at the time of writing.
+
+Not covered: the token is passed to the container as an environment variable, so anyone who can run `docker inspect`
+on this Mac can read it. Treat Docker access as access to the token.
+
 ## Development
 
 ```bash
-docker build --target test -t pr-buddy-test . && docker run --rm pr-buddy-test   # run unit tests
+docker build --target test -t pr-buddy-test . && docker run --rm pr-buddy-test   # server tests
+(cd desk && npm test)                                                            # desk app URL-safety tests
 docker compose logs -f                                                           # follow server logs
 ```
 
