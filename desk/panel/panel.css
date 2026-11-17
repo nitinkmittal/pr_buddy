@@ -1,0 +1,21 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  display: flex; flex-direction: column; background: #101216; color: #d7dae0; overflow: hidden;
+  font: 12.5px/1.4 -apple-system, system-ui, sans-serif; border-top: 1px solid #2a2e36;
+}
+.bar { display: flex; align-items: center; gap: 4px; padding: 4px 6px; background: #171a20; border-bottom: 1px solid #2a2e36; }
+.tabs { display: flex; gap: 4px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+button { font: inherit; color: inherit; background: none; border: 1px solid transparent; border-radius: 6px; cursor: pointer; }
+.tab { display: flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; white-space: nowrap; color: #9aa0ab; }
+.tab:hover { background: #20242c; }
+.tab[aria-selected="true"] { background: #262b34; color: #f1f3f6; border-color: #343a45; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: #4fb477; flex: none; }
+.tab.finished .dot { background: #6b7280; }
+.tab .x { padding: 0 5px; border-radius: 4px; color: #8a909b; }
+.tab .x:hover { background: #3a404b; color: #fff; }
+.tool { padding: 2px 9px; color: #9aa0ab; font-size: 14px; }
+.tool:hover { background: #262b34; color: #fff; }
+.terms { flex: 1; min-height: 0; position: relative; }
+.term { position: absolute; inset: 6px 4px 4px 10px; }
+.term[hidden] { display: none; }

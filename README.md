@@ -128,13 +128,22 @@ These filters only change what you see. To stop alerts from a repo, use *Setting
 
 ## Review with Claude
 
-Rows in *To review* and *Reviewed* have a **✦ Review with Claude** button. In the desk app it opens a Terminal window
-running `claude "/gp-nitin-review-pr <PR link>"`, so the review starts right away and you answer the skill's prompts
-(approve or skip each finding) in that window. When the review ends, the window keeps a shell open in the same folder.
+Rows in *To review* and *Reviewed* have a **✦ Review with Claude** button. It starts an interactive Claude session
+that runs `/gp-nitin-review-pr <PR link>` right away, in a terminal panel docked at the bottom of the dashboard.
+You answer the skill's prompts (approve or skip each finding) right there.
 
-The terminal starts in your local clone when `~/Projects/<repo>` is one whose `origin` is that repository, so the skill
-can use `git`. Otherwise it starts in `~/Projects`. In a plain browser tab the button copies the command instead.
-Change the skill, projects folder or terminal app (e.g. `iTerm`) in *Settings → Review with Claude*.
+- Each review gets its own tab; clicking the button again for the same PR brings its tab forward.
+- **▾** hides the panel (reviews keep running), **⤢** makes it taller, and **✦ Reviews (n)** in the header brings it back.
+- Closing the dashboard while reviews run only hides it, so nothing is lost. Quitting PR Buddy ends them.
+- When Claude finishes, the tab keeps a shell open in the same folder (e.g. for `claude -c`).
+
+Reviews run in auto mode by default. The session starts in your local clone when `~/Projects/<repo>` is one whose
+`origin` is that repository, so the skill can use `git`; otherwise in `~/Projects`. In a plain browser tab the button
+copies the command instead.
+
+*Settings → Review with Claude* sets the skill, projects folder, where reviews open (the panel, or a separate terminal
+app such as Terminal or iTerm), and Claude's defaults: permission mode, model, effort and extra arguments.
+`bypassPermissions` and `--dangerously-skip-permissions` aren't allowed, because the PR being reviewed is untrusted input.
 
 ## Themes
 
@@ -155,7 +164,7 @@ Click **⚙ Settings** in the UI. Changes apply immediately and are saved to `da
 | Desktop notifications / sound | on, Tink | Pick any macOS system sound (Basso, Glass, Submarine…) or PR Buddy's chirp, and use **▶ Preview** to hear it. Alert settings apply to the desk bot immediately. |
 | Quiet hours | off | Uses your Mac's local time; the bot still updates, it just stays silent |
 | Notify me when… | all except "cleared" and "checks passed" | One toggle per event type |
-| Review with Claude | `gp-nitin-review-pr`, `~/Projects`, Terminal | Skill to run, where your clones live, and which terminal app opens |
+| Review with Claude | `gp-nitin-review-pr`, `~/Projects`, panel, auto mode | Skill, where your clones live, panel or terminal app, and Claude's permission mode / model / effort / extra arguments |
 | GitHub GraphQL endpoint | `https://api.github.com/graphql` | GitHub Enterprise: `https://HOST/api/graphql` |
 
 Port: set `PR_BUDDY_PORT` in `.env` (default `8787`). The server listens on `127.0.0.1` only.
@@ -207,8 +216,9 @@ PR Buddy holds a GitHub token, so it's locked down:
   escaped, and only `http(s)` links are rendered.
 - **Desk app.** Its windows are sandboxed and can't navigate away from PR Buddy. Only `http(s)` links are handed to the
   OS. Messages are accepted only from the bot's own page. Browser permissions other than notifications are denied.
-  *Review with Claude* accepts only a plain `https://HOST/owner/repo/pull/N` link and settings limited to plain names and
-  paths. Every value is shell-quoted in the generated script, which deletes itself once the terminal starts it.
+  *Review with Claude* accepts only a plain `https://HOST/owner/repo/pull/N` link and settings limited to plain names,
+  paths and flags. Claude's arguments are passed to the shell as separate arguments, never pasted into a command line.
+  The review panel is a local page with its own sandbox and CSP that can only talk to its own terminals.
 - **Container.** It runs as a non-root user on a read-only filesystem, with all Linux capabilities dropped and
   `no-new-privileges`.
 - **Dependencies.** Versions are pinned. `pip-audit` and `npm audit` were clean at the time of writing.

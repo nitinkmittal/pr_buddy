@@ -1,0 +1,5 @@
+#!/bin/sh
+# Stand-in for claude in tests: echoes each argument in brackets.
+out=""
+for a; do out="$out[$a] "; done
+echo "${out% }"

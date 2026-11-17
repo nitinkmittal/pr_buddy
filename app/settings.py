@@ -45,8 +45,11 @@ DEFAULT_SETTINGS = {
     "sound_name": DEFAULT_SOUND,
     "quiet_hours": {"enabled": False, "start": "19:00", "end": "08:00"},
     "notify": {t: t not in ("review_request_cleared", "checks_passed") for t in EVENT_TYPES},
-    # The desk app opens a terminal running `claude "/<skill> <PR url>"` in <repos_dir>/<repo> when that clone exists.
-    "claude_review": {"skill": "gp-nitin-review-pr", "repos_dir": "~/Projects", "terminal_app": "Terminal"},
+    # The desk app runs `claude [options] "/<skill> <PR url>"` in <repos_dir>/<repo> when that clone exists.
+    "claude_review": {
+        "skill": "gp-nitin-review-pr", "repos_dir": "~/Projects", "open_in": "panel", "terminal_app": "Terminal",
+        "permission_mode": "auto", "model": "", "effort": "", "extra_args": "",
+    },
 }
 
 MIN_POLL_SECONDS = 20
@@ -57,6 +60,13 @@ TIME_PATTERN = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 SKILL_PATTERN = re.compile(r"^[A-Za-z0-9][\w:.-]{0,99}$")
 TERMINAL_APP_PATTERN = re.compile(r"^[\w][\w .-]{0,59}$")
 REPOS_DIR_PATTERN = re.compile(r"^[~/][^\x00-\x1f\x7f]{0,499}$")
+MODEL_PATTERN = re.compile(r"^[\w.:\[\]-]{0,80}$")
+EXTRA_ARG_PATTERN = re.compile(r"^[\w@%+=:,./~-]+$")
+FORBIDDEN_ARG_PATTERN = re.compile(r"dangerously|bypassPermissions", re.IGNORECASE)
+# "" = Claude's own default. bypassPermissions is left out on purpose: the PR under review is untrusted input.
+PERMISSION_MODES = ["", "auto", "acceptEdits", "manual", "plan", "dontAsk"]
+EFFORTS = ["", "low", "medium", "high", "xhigh", "max"]
+OPEN_IN = ["panel", "terminal"]
 
 log = logging.getLogger("pr-buddy")
 
@@ -128,7 +138,25 @@ def validate_claude_review(review: dict) -> dict:
     for key, pattern, message in checks:
         if not isinstance(cleaned[key], str) or not pattern.match(cleaned[key]):
             raise SettingsError(message)
+    choices = (
+        ("open_in", OPEN_IN, "Open reviews in must be panel or terminal."),
+        ("permission_mode", PERMISSION_MODES, f"Permission mode must be one of: {', '.join(m or 'default' for m in PERMISSION_MODES)}."),
+        ("effort", EFFORTS, f"Effort must be one of: {', '.join(e or 'default' for e in EFFORTS)}."),
+    )
+    for key, allowed, message in choices:
+        if cleaned[key] not in allowed:
+            raise SettingsError(message)
+    if not isinstance(cleaned["model"], str) or not MODEL_PATTERN.match(cleaned["model"]):
+        raise SettingsError("Model must be a model name or alias like opus, or empty for Claude's default.")
+    cleaned["extra_args"] = validate_extra_args(cleaned["extra_args"])
     return cleaned
+
+
+def validate_extra_args(text) -> str:
+    args = text.split() if isinstance(text, str) else None
+    if args is None or len(args) > 20 or not all(EXTRA_ARG_PATTERN.match(a) and not FORBIDDEN_ARG_PATTERN.search(a) for a in args):
+        raise SettingsError("Extra Claude arguments must be plain flags and values (no quotes or shell characters, no permission bypass).")
+    return " ".join(args)
 
 
 def write_json_atomic(path: Path, data) -> None:

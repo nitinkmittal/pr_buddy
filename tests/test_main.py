@@ -45,6 +45,12 @@ def test_same_origin_change_is_allowed(client):
     {"claude_review": {"repos_dir": "relative/path"}},
     {"claude_review": {"repos_dir": "~/Projects\nrm -rf ~"}},
     {"claude_review": {"terminal_app": "Terminal'; open -a Calculator"}},
+    {"claude_review": {"permission_mode": "bypassPermissions"}},
+    {"claude_review": {"effort": "huge"}},
+    {"claude_review": {"open_in": "tmux"}},
+    {"claude_review": {"model": "opus; id"}},
+    {"claude_review": {"extra_args": "--dangerously-skip-permissions"}},
+    {"claude_review": {"extra_args": "--add-dir $(id)"}},
     ["not", "an", "object"],
 ])
 def test_invalid_settings_are_rejected_and_not_saved(client, payload):
@@ -62,9 +68,13 @@ def test_valid_settings_are_saved(client):
 
 
 def test_claude_review_settings_are_trimmed_and_saved(client):
-    resp = client.put("/api/settings", json={"claude_review": {"skill": " /my-review ", "repos_dir": "~/code", "terminal_app": "iTerm"}})
-    assert resp.status_code == 200
-    assert client.get("/api/settings").json()["settings"]["claude_review"] == {"skill": "my-review", "repos_dir": "~/code", "terminal_app": "iTerm"}
+    assert client.get("/api/settings").json()["settings"]["claude_review"]["permission_mode"] == "auto"
+    update = {"skill": " /my-review ", "repos_dir": "~/code", "open_in": "terminal", "terminal_app": "iTerm",
+              "permission_mode": "plan", "model": "opus", "effort": "high", "extra_args": " --add-dir  ~/notes "}
+    assert client.put("/api/settings", json={"claude_review": update}).status_code == 200
+    assert client.get("/api/settings").json()["settings"]["claude_review"] == {
+        "skill": "my-review", "repos_dir": "~/code", "open_in": "terminal", "terminal_app": "iTerm",
+        "permission_mode": "plan", "model": "opus", "effort": "high", "extra_args": "--add-dir ~/notes"}
 
 
 def test_malformed_json_is_rejected(client):

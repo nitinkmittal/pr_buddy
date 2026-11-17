@@ -1,7 +1,12 @@
 const test = require("node:test");
 const assert = require("node:assert");
-const { execFileSync } = require("node:child_process");
-const { parsePullUrl, resolveReviewSettings, quoteShell, checkRemoteMatches, buildReviewScript } = require("./review");
+const { execFileSync, spawnSync } = require("node:child_process");
+const {
+  parsePullUrl, parseExtraArgs, resolveReviewSettings, buildClaudeArgs, buildShellArgs, buildPtyEnv,
+  quoteShell, checkRemoteMatches, buildReviewScript,
+} = require("./review");
+
+const PR = parsePullUrl("https://github.com/o/r/pull/9");
 
 test("pull URLs are parsed into their parts", () => {
   assert.deepStrictEqual(parsePullUrl("https://github.com/global-partners/cft/pull/42"),
@@ -18,12 +23,52 @@ test("anything that isn't a plain https pull URL is rejected", () => {
   }
 });
 
+test("extra args allow plain flags and refuse permission bypasses", () => {
+  assert.deepStrictEqual(parseExtraArgs(" --add-dir ~/notes  --verbose "), ["--add-dir", "~/notes", "--verbose"]);
+  assert.deepStrictEqual(parseExtraArgs(""), []);
+  for (const text of ["--dangerously-skip-permissions", "--permission-mode bypassPermissions", "a;b", "$(id)", "x'y"]) {
+    assert.strictEqual(parseExtraArgs(text), null, text);
+  }
+});
+
 test("review settings expand ~ and fall back on bad values", () => {
-  assert.deepStrictEqual(resolveReviewSettings({ skill: " my-review ", repos_dir: "~/code", terminal_app: "iTerm" }, "/Users/me"),
-    { skill: "my-review", terminalApp: "iTerm", reposDir: "/Users/me/code" });
-  assert.deepStrictEqual(resolveReviewSettings({ skill: "a;b", repos_dir: "rel", terminal_app: "x'y" }, "/Users/me"),
-    { skill: "gp-nitin-review-pr", terminalApp: "Terminal", reposDir: "/Users/me/Projects" });
+  assert.deepStrictEqual(resolveReviewSettings({
+    skill: " my-review ", repos_dir: "~/code", open_in: "terminal", terminal_app: "iTerm",
+    permission_mode: "plan", model: "opus", effort: "high", extra_args: "--verbose",
+  }, "/Users/me"), {
+    skill: "my-review", reposDir: "/Users/me/code", openIn: "terminal", terminalApp: "iTerm",
+    permissionMode: "plan", model: "opus", effort: "high", extraArgs: ["--verbose"],
+  });
+  assert.deepStrictEqual(resolveReviewSettings({
+    skill: "a;b", repos_dir: "rel", open_in: "x", terminal_app: "x'y",
+    permission_mode: "bypassPermissions", model: "a b", effort: "huge", extra_args: "--dangerously-skip-permissions",
+  }, "/Users/me"), {
+    skill: "gp-nitin-review-pr", reposDir: "/Users/me/Projects", openIn: "panel", terminalApp: "Terminal",
+    permissionMode: "auto", model: "", effort: "", extraArgs: [],
+  });
   assert.strictEqual(resolveReviewSettings(undefined, "/h").reposDir, "/h/Projects");
+  assert.strictEqual(resolveReviewSettings({ permission_mode: "" }, "/h").permissionMode, "");
+});
+
+test("Claude gets a session name, the chosen options and the skill prompt last", () => {
+  const review = resolveReviewSettings({ model: "opus", effort: "high", extra_args: "--verbose" }, "/h");
+  assert.deepStrictEqual(buildClaudeArgs(PR, review), ["-n", "Review o/r#9", "--permission-mode", "auto", "--model", "opus",
+    "--effort", "high", "--verbose", "/gp-nitin-review-pr https://github.com/o/r/pull/9"]);
+  assert.deepStrictEqual(buildClaudeArgs(PR, resolveReviewSettings({ permission_mode: "" }, "/h")),
+    ["-n", "Review o/r#9", "/gp-nitin-review-pr https://github.com/o/r/pull/9"]);
+});
+
+test("the shell passes Claude's arguments through untouched", () => {
+  // The shell left open afterwards exits non-zero without a terminal, so only stdout matters.
+  const { stdout } = spawnSync("/bin/sh", buildShellArgs("/bin/sh", ["a b", "$(id)", "it's"]).map(a => a.replace(/^-ilc$/, "-c")),
+    { env: { PATH: `${__dirname}/test-bin:/usr/bin:/bin` }, input: "" });
+  assert.strictEqual(stdout.toString().split("\n")[0], "[a b] [$(id)] [it's]");
+});
+
+test("pty env drops nested-session and editor variables", () => {
+  const env = buildPtyEnv({ PATH: "/bin", HOME: "/h", CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "cli", VSCODE_PID: "1",
+    TERM_PROGRAM: "vscode", NODE_OPTIONS: "--x", ELECTRON_RUN_AS_NODE: "1" });
+  assert.deepStrictEqual(env, { PATH: "/bin", HOME: "/h", TERM: "xterm-256color", COLORTERM: "truecolor", TERM_PROGRAM: "PR-Buddy" });
 });
 
 test("remote check accepts https and ssh remotes for the same repo only", () => {
@@ -39,11 +84,11 @@ test("quoted values survive the shell unchanged", () => {
   }
 });
 
-test("the script runs Claude with the skill and PR in the chosen folder", () => {
-  const pr = parsePullUrl("https://github.com/o/r/pull/9");
-  const script = buildReviewScript({ pr, skill: "gp-nitin-review-pr", cwd: "/Users/me/My Projects/r" });
+test("the terminal script runs Claude with every argument in the chosen folder", () => {
+  const claudeArgs = buildClaudeArgs(PR, resolveReviewSettings({}, "/h"));
+  const script = buildReviewScript({ pr: PR, claudeArgs, cwd: "/Users/me/My Projects/r" });
   assert.ok(script.startsWith("#!/bin/zsh\n"));
   assert.ok(script.includes(`cd -- '/Users/me/My Projects/r' || exit 1`));
-  assert.ok(script.includes(`claude '\\''/gp-nitin-review-pr https://github.com/o/r/pull/9'\\''`));
+  assert.ok(script.includes(`'--permission-mode' 'auto' '/gp-nitin-review-pr https://github.com/o/r/pull/9'`));
   execFileSync("/bin/zsh", ["-n"], { input: script });
 });

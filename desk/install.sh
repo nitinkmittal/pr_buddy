@@ -5,6 +5,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 npm install --no-audit --no-fund
+# node-pty's prebuilt helper ships without the execute bit ("posix_spawnp failed" otherwise).
+chmod +x node_modules/node-pty/prebuilds/darwin-*/spawn-helper
 [ -f node_modules/electron/path.txt ] && exit 0
 
 # npm may skip the (approved) postinstall after a version bump; run Electron's own installer, which verifies checksums.

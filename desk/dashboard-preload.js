@@ -5,4 +5,6 @@ contextBridge.exposeInMainWorld("prBuddyDashboard", {
   showBot: () => ipcRenderer.send("dashboard", { type: "show-bot" }),
   previewSound: sound => ipcRenderer.send("dashboard", { type: "preview-sound", sound: String(sound) }),
   startClaudeReview: url => ipcRenderer.invoke("claude-review", String(url)),
+  toggleReviewPanel: () => ipcRenderer.send("review-panel"),
+  onReviewPanel: callback => ipcRenderer.on("review-panel", (_event, status) => callback(status)),
 });

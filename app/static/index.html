@@ -29,6 +29,7 @@
         <button id="btn-theme" aria-haspopup="true" aria-expanded="false" title="Change theme">◐ Theme</button>
         <div id="theme-pop" class="theme-pop" role="menu" hidden></div>
       </div>
+      <button id="btn-reviews" title="Show or hide the Claude review panel" hidden>✦ Reviews</button>
       <button id="btn-settings" title="Settings">⚙ Settings</button>
     </nav>
   </header>
@@ -202,12 +203,37 @@
 
       <fieldset>
         <legend>Review with Claude</legend>
-        <p class="hint">The ✦ button opens a terminal running <code>claude "/SKILL PR-link"</code>, inside your clone of the repo when it's at <code>PROJECTS/repo-name</code>. Needs the desk app; in a browser it copies the command.</p>
+        <p class="hint">The ✦ button runs <code>claude [options] "/SKILL PR-link"</code> inside your clone of the repo when it's at <code>PROJECTS/repo-name</code>. Needs the desk app; in a browser it copies the command.</p>
         <div class="two-col">
           <label>Skill<input name="claude_review.skill" required pattern="/?[A-Za-z0-9][\w:.\-]{0,99}" placeholder="gp-nitin-review-pr"></label>
+          <label>Projects folder<input name="claude_review.repos_dir" required pattern="[~/].*" placeholder="~/Projects"></label>
+          <label>Open reviews in<select name="claude_review.open_in">
+            <option value="panel">Panel inside PR Buddy</option>
+            <option value="terminal">Separate terminal app</option>
+          </select></label>
           <label>Terminal app<input name="claude_review.terminal_app" required pattern="[\w][\w .\-]{0,59}" placeholder="Terminal"></label>
         </div>
-        <label>Projects folder<input name="claude_review.repos_dir" required pattern="[~/].*" placeholder="~/Projects"></label>
+        <p class="hint">Claude defaults for reviews. Empty means whatever your own Claude settings say.</p>
+        <div class="two-col">
+          <label>Permission mode<select name="claude_review.permission_mode">
+            <option value="auto">Auto</option>
+            <option value="">Claude's default</option>
+            <option value="manual">Ask every time</option>
+            <option value="acceptEdits">Accept edits</option>
+            <option value="plan">Plan only</option>
+            <option value="dontAsk">Don't ask (deny unless allowed)</option>
+          </select></label>
+          <label>Model<input name="claude_review.model" pattern="[\w.:\[\]\-]{0,80}" placeholder="default, or opus, sonnet…"></label>
+          <label>Effort<select name="claude_review.effort">
+            <option value="">Claude's default</option>
+            <option value="low">Low</option>
+            <option value="medium">Medium</option>
+            <option value="high">High</option>
+            <option value="xhigh">Extra high</option>
+            <option value="max">Max</option>
+          </select></label>
+          <label>Extra arguments<input name="claude_review.extra_args" placeholder="e.g. --add-dir ~/notes"></label>
+        </div>
       </fieldset>
 
       <fieldset>

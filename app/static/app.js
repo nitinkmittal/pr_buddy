@@ -368,7 +368,7 @@ function renderPrRow(pr, kind) {
 }
 
 function renderReviewButton(pr) {
-  const tip = dashboardBridge ? "Open a terminal and start a Claude review of this PR" : "Copy the Claude command for this PR";
+  const tip = dashboardBridge ? "Start a Claude review of this PR" : "Copy the Claude command for this PR";
   return `<button type="button" class="claude-review" data-review-url="${escapeHtml(getSafeUrl(pr.url))}" title="${tip}">✦ Review with Claude</button>`;
 }
 
@@ -908,7 +908,10 @@ function fillSettingsForm(s, eventTypes, sounds = []) {
   getField(form, "quiet_hours.enabled").checked = s.quiet_hours.enabled;
   getField(form, "quiet_hours.start").value = s.quiet_hours.start;
   getField(form, "quiet_hours.end").value = s.quiet_hours.end;
-  for (const key of ["skill", "repos_dir", "terminal_app"]) getField(form, `claude_review.${key}`).value = s.claude_review[key];
+  for (const [key, value] of Object.entries(s.claude_review)) {
+    const field = getField(form, `claude_review.${key}`);
+    if (field) field.value = value;
+  }
   findEl("#notify-options").innerHTML = eventTypes.map(t => {
     const [icon, label] = EVENT_LABELS[t] || ["", t];
     return `<label class="check"><input type="checkbox" name="notify.${t}" ${s.notify[t] ? "checked" : ""}> ${icon} ${label}</label>`;
@@ -936,11 +939,8 @@ function readSettingsForm() {
       end: getField(form, "quiet_hours.end").value || "08:00",
     },
     notify,
-    claude_review: {
-      skill: getField(form, "claude_review.skill").value.trim(),
-      repos_dir: getField(form, "claude_review.repos_dir").value.trim(),
-      terminal_app: getField(form, "claude_review.terminal_app").value.trim(),
-    },
+    claude_review: Object.fromEntries([...form.querySelectorAll('[name^="claude_review."]')]
+      .map(el => [el.name.slice("claude_review.".length), el.value.trim()])),
   };
 }
 
@@ -989,8 +989,9 @@ async function startClaudeReview(button) {
   button.disabled = true;
   if (dashboardBridge?.startClaudeReview) {
     const result = await dashboardBridge.startClaudeReview(url).catch(() => ({ ok: false, error: "The desk app didn't answer." }));
-    if (result.ok) flashButton(button, `✓ Opened in ${result.terminalApp}`, `Running in ${result.folder}`);
-    else flashButton(button, "Couldn't start review", result.error);
+    if (!result.ok) flashButton(button, "Couldn't start review", result.error);
+    else if (result.mode === "panel") flashButton(button, result.existing ? "✓ Already running below" : "✓ Started below", `Running in ${result.folder}`);
+    else flashButton(button, `✓ Opened in ${result.terminalApp}`, `Running in ${result.folder}`);
     return;
   }
   if (!settings?.claude_review) await loadSettings().catch(() => {});
@@ -1001,6 +1002,19 @@ async function startClaudeReview(button) {
   } catch {
     flashButton(button, "Copy failed", command);
   }
+}
+
+// The desk app docks its review panel over the bottom of this window; keep the page scrollable above it.
+function bindReviewPanel() {
+  if (!dashboardBridge?.onReviewPanel) return;
+  const button = findEl("#btn-reviews");
+  button.addEventListener("click", () => dashboardBridge.toggleReviewPanel());
+  dashboardBridge.onReviewPanel(({ open, height, count }) => {
+    document.documentElement.style.setProperty("--review-panel-h", `${open ? height : 0}px`);
+    button.hidden = !count;
+    button.textContent = `✦ Reviews (${count})`;
+    button.setAttribute("aria-pressed", String(open));
+  });
 }
 
 /* Wiring */
@@ -1102,6 +1116,7 @@ function bindUi() {
 
 // In the desk app's dashboard window, the sidebar bot sends you back to the floating bot.
 function bindDashboardBot() {
+  bindReviewPanel();
   if (!dashboardBridge || deskMode) return;
   const bot = findInBuddy(".bot-wrap");
   bot.classList.add("to-desk");

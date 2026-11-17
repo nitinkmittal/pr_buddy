@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <!-- xterm injects its own <style> blocks, hence 'unsafe-inline' for styles only. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; font-src 'self' file:">
+  <title>Claude reviews</title>
+  <link rel="stylesheet" href="../node_modules/@xterm/xterm/css/xterm.css">
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <header class="bar">
+    <div id="tabs" class="tabs" role="tablist" aria-label="Claude reviews"></div>
+    <button id="btn-expand" class="tool" title="Make the panel taller or shorter">⤢</button>
+    <button id="btn-hide" class="tool" title="Hide the panel. Reviews keep running.">▾</button>
+  </header>
+  <main id="terms" class="terms"></main>
+  <script src="../node_modules/@xterm/xterm/lib/xterm.js"></script>
+  <script src="../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
+  <script src="panel.js"></script>
+</body>
+</html>

@@ -5,7 +5,10 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { checkSameOrigin, checkWebUrl, parseUrl } = require("./urls");
-const { buildReviewScript, checkRemoteMatches, parsePullUrl, resolveReviewSettings } = require("./review");
+const {
+  buildClaudeArgs, buildPtyEnv, buildReviewScript, buildShellArgs, checkRemoteMatches, parsePullUrl, resolveReviewSettings,
+} = require("./review");
+const { createReviewPanel } = require("./review-panel");
 
 const SERVER = process.env.PR_BUDDY_URL || "http://localhost:8787";
 const SERVER_ORIGIN = new URL(SERVER).origin;
@@ -30,6 +33,7 @@ let side = "left"; // which side of the bot the update bubble opens on
 let drag = null;
 let botSyncTimer = null;
 let stopping = false;
+const reviewPanel = createReviewPanel({ onChange: sendPanelStatus });
 
 const getPositionFile = () => path.join(app.getPath("userData"), "position.json");
 
@@ -119,6 +123,13 @@ function openDashboard(requested = SERVER) {
       webPreferences: { contextIsolation: true, sandbox: true, preload: path.join(__dirname, "dashboard-preload.js") },
     });
     lockToServer(dashboard.webContents);
+    reviewPanel.attach(dashboard);
+    // Closing hides instead while reviews run, so their terminals survive.
+    dashboard.on("close", event => {
+      if (!reviewPanel.hasSessions()) return;
+      event.preventDefault();
+      dashboard.hide();
+    });
     dashboard.once("ready-to-show", () => dashboard.show());
     // Events are only a trigger: macOS sends spurious ones, so the bot's visibility is recomputed from real state.
     for (const event of ["show", "hide", "minimize", "restore", "focus", "blur"]) dashboard.on(event, scheduleBotSync);
@@ -193,23 +204,47 @@ function resolveReviewFolder(pr, reposDir) {
   });
 }
 
-// Opens an interactive Claude session in a terminal window, already running the review skill on this PR.
-async function startClaudeReview(url) {
-  const pr = parsePullUrl(url);
-  if (!pr) return { ok: false, error: "Not a pull request link." };
-  const { skill, terminalApp, reposDir } = await getReviewSettings();
-  const cwd = await resolveReviewFolder(pr, reposDir);
+function sendPanelStatus(status) {
+  if (dashboard && !dashboard.isDestroyed()) dashboard.webContents.send("review-panel", status);
+}
+
+function resolveLoginShell() {
+  const shell = process.env.SHELL;
+  return shell && path.isAbsolute(shell) && fs.existsSync(shell) ? shell : "/bin/zsh";
+}
+
+function openReviewInTerminalApp({ pr, claudeArgs, cwd, terminalApp }) {
   fs.mkdirSync(REVIEW_SCRIPT_DIR, { recursive: true });
   // The script deletes itself once the terminal has started it.
   const script = path.join(REVIEW_SCRIPT_DIR, `review-${pr.repo}-${pr.number}-${Date.now()}.command`);
-  fs.writeFileSync(script, buildReviewScript({ pr, skill, cwd }), { mode: 0o700 });
+  fs.writeFileSync(script, buildReviewScript({ pr, claudeArgs, cwd }), { mode: 0o700 });
   return new Promise(resolve => {
     execFile("open", ["-a", terminalApp, script], err => {
-      if (!err) return resolve({ ok: true, folder: cwd, terminalApp });
+      if (!err) return resolve({ ok: true, mode: "terminal", folder: cwd, terminalApp });
       fs.rmSync(script, { force: true });
       resolve({ ok: false, error: `Couldn't open ${terminalApp}. Check the terminal app in Settings.` });
     });
   });
+}
+
+// Starts an interactive Claude session already running the review skill on this PR: in the panel, or a terminal app.
+async function startClaudeReview(url) {
+  const pr = parsePullUrl(url);
+  if (!pr) return { ok: false, error: "Not a pull request link." };
+  const review = await getReviewSettings();
+  const cwd = await resolveReviewFolder(pr, review.reposDir);
+  const claudeArgs = buildClaudeArgs(pr, review);
+  if (review.openIn === "terminal") return openReviewInTerminalApp({ pr, claudeArgs, cwd, terminalApp: review.terminalApp });
+  const shell = resolveLoginShell();
+  try {
+    const { existing } = reviewPanel.startSession({
+      key: pr.url, title: `${pr.repo}#${pr.number}`, tip: `${pr.owner}/${pr.repo}#${pr.number} in ${cwd}`,
+      file: shell, args: buildShellArgs(shell, claudeArgs), cwd, env: buildPtyEnv(process.env),
+    });
+    return { ok: true, mode: "panel", existing, folder: cwd };
+  } catch (err) {
+    return { ok: false, error: `Couldn't start the terminal: ${err.message}` };
+  }
 }
 
 function checkNow() {
@@ -221,6 +256,7 @@ function checkNow() {
 function stopServerAndExit() {
   if (stopping) return;
   stopping = true;
+  reviewPanel.killAll();
   const finish = () => app.exit(0);
   const timer = setTimeout(finish, STOP_TIMEOUT_MS);
   execFile("docker", ["compose", "stop"], { cwd: REPO_ROOT }, () => { clearTimeout(timer); finish(); });
@@ -321,6 +357,7 @@ if (!app.requestSingleInstanceLock()) {
   });
   ipcMain.handle("claude-review", (event, url) =>
     (checkDashboardSender(event) ? startClaudeReview(String(url)) : { ok: false, error: "Not allowed." }));
+  ipcMain.on("review-panel", event => { if (checkDashboardSender(event)) reviewPanel.toggle(); });
   app.whenReady().then(() => {
     // Shown while the dashboard is open; ⌘Q here quits everything, Edit gives copy/paste in the search box.
     Menu.setApplicationMenu(Menu.buildFromTemplate([
