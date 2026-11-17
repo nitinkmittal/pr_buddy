@@ -128,18 +128,19 @@ These filters only change what you see. To stop alerts from a repo, use *Setting
 
 ## Review with Claude
 
-Rows in *To review* and *Reviewed* have a **✦ Review with Claude** button. It starts an interactive Claude session
+Rows in *To review* and *Reviewed* have a **Review with Claude** button. It starts an interactive Claude session
 that runs `/gp-nitin-review-pr <PR link>` right away, in a terminal panel docked at the bottom of the dashboard.
 You answer the skill's prompts (approve or skip each finding) right there.
 
 - Each review gets its own tab; clicking the button again for the same PR brings its tab forward.
-- **▾** hides the panel (reviews keep running), **⤢** makes it taller, and **✦ Reviews (n)** in the header brings it back.
+- **▾** hides the panel (reviews keep running), **⤢** makes it taller, and **Reviews (n)** in the header brings it back.
 - Closing the dashboard while reviews run only hides it, so nothing is lost. Quitting PR Buddy ends them.
 - When Claude finishes, the tab keeps a shell open in the same folder (e.g. for `claude -c`).
 
-Reviews run in auto mode by default. The session starts in your local clone when `~/Projects/<repo>` is one whose
-`origin` is that repository, so the skill can use `git`; otherwise in `~/Projects`. In a plain browser tab the button
-copies the command instead.
+Reviews run in auto mode by default, always from inside your local clone so Claude sees the repo's code and `CLAUDE.md`.
+PR Buddy looks for any folder directly under `~/Projects` whose `origin` is the PR's repository (so renamed folders
+count). If there's none, the review tab first runs `gh repo clone` into `~/Projects/<repo>` (or `~/Projects/<owner>-<repo>`
+if that name is taken), then starts Claude there. In a plain browser tab the button copies the command instead.
 
 *Settings → Review with Claude* sets the skill, projects folder, where reviews open (the panel, or a separate terminal
 app such as Terminal or iTerm), and Claude's defaults: permission mode, model, effort and extra arguments.

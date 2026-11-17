@@ -5,6 +5,8 @@ body {
   font: 12.5px/1.4 -apple-system, system-ui, sans-serif; border-top: 1px solid #2a2e36;
 }
 .bar { display: flex; align-items: center; gap: 4px; padding: 4px 6px; background: #171a20; border-bottom: 1px solid #2a2e36; }
+.brand { display: flex; align-items: center; gap: 6px; padding: 0 10px 0 4px; color: #e8b39c; font-weight: 600; white-space: nowrap; border-right: 1px solid #2a2e36; margin-right: 4px; }
+.claude-mark { width: 15px; height: 15px; }
 .tabs { display: flex; gap: 4px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 button { font: inherit; color: inherit; background: none; border: 1px solid transparent; border-radius: 6px; cursor: pointer; }
 .tab { display: flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; white-space: nowrap; color: #9aa0ab; }

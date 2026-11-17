@@ -6,7 +6,8 @@ const os = require("node:os");
 const path = require("node:path");
 const { checkSameOrigin, checkWebUrl, parseUrl } = require("./urls");
 const {
-  buildClaudeArgs, buildPtyEnv, buildReviewScript, buildShellArgs, checkRemoteMatches, parsePullUrl, resolveReviewSettings,
+  buildClaudeArgs, buildPtyEnv, buildRepoUrl, buildReviewScript, buildShellArgs, checkRemoteMatches, parsePullUrl,
+  resolveReviewSettings, selectCloneDir,
 } = require("./review");
 const { createReviewPanel } = require("./review-panel");
 
@@ -193,15 +194,28 @@ async function getReviewSettings() {
   }
 }
 
-// The PR's local clone if <repos_dir>/<repo> is one, so the skill can use git; else the projects folder.
-function resolveReviewFolder(pr, reposDir) {
-  const clone = path.join(reposDir, pr.repo);
+function getOriginRemote(dir) {
   return new Promise(resolve => {
-    execFile("git", ["-C", clone, "remote", "get-url", "origin"], (err, stdout) => {
-      if (!err && checkRemoteMatches(stdout, pr.owner, pr.repo)) resolve(clone);
-      else resolve(fs.existsSync(reposDir) ? reposDir : os.homedir());
-    });
+    execFile("git", ["-C", dir, "remote", "get-url", "origin"], (err, stdout) => resolve(err ? "" : stdout));
   });
+}
+
+// The PR's clone anywhere directly under the projects folder (matched by origin, so renamed folders count).
+// No clone: { cloneDir } says where to clone it, still under the projects folder.
+async function resolveReviewFolder(pr, reposDir) {
+  let names = [];
+  try {
+    names = fs.readdirSync(reposDir, { withFileTypes: true })
+      .filter(e => e.isDirectory() && !e.name.startsWith(".") && fs.existsSync(path.join(reposDir, e.name, ".git")))
+      .map(e => e.name);
+  } catch { /* projects folder missing: the clone creates it */ }
+  // The folder named after the repo wins if several clones match.
+  names.sort((a, b) => (b === pr.repo) - (a === pr.repo));
+  const remotes = await Promise.all(names.map(name => getOriginRemote(path.join(reposDir, name))));
+  const match = names.find((name, i) => checkRemoteMatches(remotes[i], pr.owner, pr.repo));
+  if (match) return { cwd: path.join(reposDir, match), cloneDir: null };
+  fs.mkdirSync(reposDir, { recursive: true });
+  return { cwd: reposDir, cloneDir: selectCloneDir(pr, reposDir, fs.existsSync) };
 }
 
 function sendPanelStatus(status) {
@@ -213,14 +227,14 @@ function resolveLoginShell() {
   return shell && path.isAbsolute(shell) && fs.existsSync(shell) ? shell : "/bin/zsh";
 }
 
-function openReviewInTerminalApp({ pr, claudeArgs, cwd, terminalApp }) {
+function openReviewInTerminalApp({ pr, claudeArgs, cwd, clone, terminalApp }) {
   fs.mkdirSync(REVIEW_SCRIPT_DIR, { recursive: true });
   // The script deletes itself once the terminal has started it.
   const script = path.join(REVIEW_SCRIPT_DIR, `review-${pr.repo}-${pr.number}-${Date.now()}.command`);
-  fs.writeFileSync(script, buildReviewScript({ pr, claudeArgs, cwd }), { mode: 0o700 });
+  fs.writeFileSync(script, buildReviewScript({ pr, claudeArgs, cwd, clone }), { mode: 0o700 });
   return new Promise(resolve => {
     execFile("open", ["-a", terminalApp, script], err => {
-      if (!err) return resolve({ ok: true, mode: "terminal", folder: cwd, terminalApp });
+      if (!err) return resolve({ ok: true, mode: "terminal", folder: clone?.dir || cwd, terminalApp });
       fs.rmSync(script, { force: true });
       resolve({ ok: false, error: `Couldn't open ${terminalApp}. Check the terminal app in Settings.` });
     });
@@ -232,16 +246,18 @@ async function startClaudeReview(url) {
   const pr = parsePullUrl(url);
   if (!pr) return { ok: false, error: "Not a pull request link." };
   const review = await getReviewSettings();
-  const cwd = await resolveReviewFolder(pr, review.reposDir);
+  const { cwd, cloneDir } = await resolveReviewFolder(pr, review.reposDir);
+  const clone = cloneDir ? { repoUrl: buildRepoUrl(pr), dir: cloneDir } : null;
+  const folder = cloneDir || cwd;
   const claudeArgs = buildClaudeArgs(pr, review);
-  if (review.openIn === "terminal") return openReviewInTerminalApp({ pr, claudeArgs, cwd, terminalApp: review.terminalApp });
+  if (review.openIn === "terminal") return openReviewInTerminalApp({ pr, claudeArgs, cwd, clone, terminalApp: review.terminalApp });
   const shell = resolveLoginShell();
   try {
     const { existing } = reviewPanel.startSession({
-      key: pr.url, title: `${pr.repo}#${pr.number}`, tip: `${pr.owner}/${pr.repo}#${pr.number} in ${cwd}`,
-      file: shell, args: buildShellArgs(shell, claudeArgs), cwd, env: buildPtyEnv(process.env),
+      key: pr.url, title: `${pr.repo}#${pr.number}`, tip: `${pr.owner}/${pr.repo}#${pr.number} in ${folder}`,
+      file: shell, args: buildShellArgs(shell, claudeArgs, clone), cwd, env: buildPtyEnv(process.env),
     });
-    return { ok: true, mode: "panel", existing, folder: cwd };
+    return { ok: true, mode: "panel", existing, folder, cloning: Boolean(clone) };
   } catch (err) {
     return { ok: false, error: `Couldn't start the terminal: ${err.message}` };
   }

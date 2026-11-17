@@ -1,0 +1,6 @@
+#!/bin/sh
+# Stand-in for gh in tests: echoes its arguments and creates the clone folder.
+out=""
+for a; do out="$out[$a] "; done
+echo "${out% }"
+mkdir -p "$4"

@@ -29,7 +29,7 @@
         <button id="btn-theme" aria-haspopup="true" aria-expanded="false" title="Change theme">◐ Theme</button>
         <div id="theme-pop" class="theme-pop" role="menu" hidden></div>
       </div>
-      <button id="btn-reviews" title="Show or hide the Claude review panel" hidden>✦ Reviews</button>
+      <button id="btn-reviews" class="with-mark" title="Show or hide the Claude review panel" hidden><svg class="claude-mark" viewBox="0 0 24 24" aria-hidden="true"><g fill="#D97757"><rect x="10.9" y="1.8" width="2.2" height="9.6" rx="1.1" transform="rotate(8 12 12)"/><rect x="10.9" y="3.8" width="2.2" height="7.6" rx="1.1" transform="rotate(38 12 12)"/><rect x="10.9" y="1.8" width="2.2" height="9.6" rx="1.1" transform="rotate(68 12 12)"/><rect x="10.9" y="3.8" width="2.2" height="7.6" rx="1.1" transform="rotate(98 12 12)"/><rect x="10.9" y="1.8" width="2.2" height="9.6" rx="1.1" transform="rotate(128 12 12)"/><rect x="10.9" y="3.8" width="2.2" height="7.6" rx="1.1" transform="rotate(158 12 12)"/><rect x="10.9" y="1.8" width="2.2" height="9.6" rx="1.1" transform="rotate(188 12 12)"/><rect x="10.9" y="3.8" width="2.2" height="7.6" rx="1.1" transform="rotate(218 12 12)"/><rect x="10.9" y="1.8" width="2.2" height="9.6" rx="1.1" transform="rotate(248 12 12)"/><rect x="10.9" y="3.8" width="2.2" height="7.6" rx="1.1" transform="rotate(278 12 12)"/><rect x="10.9" y="1.8" width="2.2" height="9.6" rx="1.1" transform="rotate(308 12 12)"/><rect x="10.9" y="3.8" width="2.2" height="7.6" rx="1.1" transform="rotate(338 12 12)"/></g></svg><span id="reviews-label">Reviews</span></button>
       <button id="btn-settings" title="Settings">⚙ Settings</button>
     </nav>
   </header>
@@ -203,7 +203,7 @@
 
       <fieldset>
         <legend>Review with Claude</legend>
-        <p class="hint">The ✦ button runs <code>claude [options] "/SKILL PR-link"</code> inside your clone of the repo when it's at <code>PROJECTS/repo-name</code>. Needs the desk app; in a browser it copies the command.</p>
+        <p class="hint">The <strong>Review with Claude</strong> button runs <code>claude [options] "/SKILL PR-link"</code> inside your clone of the repo when it's at <code>PROJECTS/repo-name</code>. Needs the desk app; in a browser it copies the command.</p>
         <div class="two-col">
           <label>Skill<input name="claude_review.skill" required pattern="/?[A-Za-z0-9][\w:.\-]{0,99}" placeholder="gp-nitin-review-pr"></label>
           <label>Projects folder<input name="claude_review.repos_dir" required pattern="[~/].*" placeholder="~/Projects"></label>

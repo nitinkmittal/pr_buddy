@@ -65,9 +65,24 @@ function buildClaudeArgs(pr, review) {
 
 // A login shell (so PATH and certs match a normal terminal) runs Claude, then stays open for follow-ups.
 const SHELL_PROGRAM = 'claude "$@"; exec "$0" -il';
+// No local clone yet: clone into the projects folder first ($1 = repo URL, $2 = folder), then review from inside it.
+const CLONE_PROGRAM = 'printf "No local clone of %s yet, cloning into %s\\n\\n" "$1" "$2"; '
+  + 'gh repo clone "$1" "$2" && cd -- "$2" && shift 2 && claude "$@"; exec "$0" -il';
 
-function buildShellArgs(shell, claudeArgs) {
-  return ["-ilc", SHELL_PROGRAM, shell, ...claudeArgs];
+function buildShellArgs(shell, claudeArgs, clone = null) {
+  return clone
+    ? ["-ilc", CLONE_PROGRAM, shell, clone.repoUrl, clone.dir, ...claudeArgs]
+    : ["-ilc", SHELL_PROGRAM, shell, ...claudeArgs];
+}
+
+// Where a missing clone goes: <projects>/<repo>, or <projects>/<owner>-<repo> if that name is taken.
+function selectCloneDir(pr, reposDir, checkExists) {
+  const plain = path.join(reposDir, pr.repo);
+  return checkExists(plain) ? path.join(reposDir, `${pr.owner}-${pr.repo}`) : plain;
+}
+
+function buildRepoUrl(pr) {
+  return pr.url.replace(/\/pull\/\d+$/, "");
 }
 
 function buildPtyEnv(env) {
@@ -87,7 +102,7 @@ function checkRemoteMatches(remote, owner, repo) {
 }
 
 // For a separate terminal app: a self-deleting .command script.
-function buildReviewScript({ pr, claudeArgs, cwd }) {
+function buildReviewScript({ pr, claudeArgs, cwd, clone = null }) {
   const title = `Claude review: ${pr.owner}/${pr.repo}#${pr.number}`;
   const shell = '"${SHELL:-/bin/zsh}"';
   return [
@@ -95,12 +110,12 @@ function buildReviewScript({ pr, claudeArgs, cwd }) {
     'rm -f -- "$0"',
     `printf '\\033]0;%s\\007' ${quoteShell(title)}`,
     `cd -- ${quoteShell(cwd)} || exit 1`,
-    `exec ${shell} -ilc ${quoteShell(SHELL_PROGRAM)} ${shell} ${claudeArgs.map(quoteShell).join(" ")}`,
+    `exec ${shell} ${buildShellArgs("", claudeArgs, clone).map((a, i) => (i === 2 ? shell : quoteShell(a))).join(" ")}`,
     "",
   ].join("\n");
 }
 
 module.exports = {
-  DEFAULT_REVIEW, parsePullUrl, parseExtraArgs, resolveReviewSettings, buildClaudeArgs, buildShellArgs,
+  DEFAULT_REVIEW, parsePullUrl, parseExtraArgs, resolveReviewSettings, buildClaudeArgs, buildShellArgs, selectCloneDir, buildRepoUrl,
   buildPtyEnv, quoteShell, checkRemoteMatches, buildReviewScript,
 };

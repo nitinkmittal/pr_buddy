@@ -1,8 +1,10 @@
 const test = require("node:test");
 const assert = require("node:assert");
 const { execFileSync, spawnSync } = require("node:child_process");
+const fs = require("node:fs");
+const path = require("node:path");
 const {
-  parsePullUrl, parseExtraArgs, resolveReviewSettings, buildClaudeArgs, buildShellArgs, buildPtyEnv,
+  parsePullUrl, parseExtraArgs, resolveReviewSettings, buildClaudeArgs, buildShellArgs, selectCloneDir, buildRepoUrl, buildPtyEnv,
   quoteShell, checkRemoteMatches, buildReviewScript,
 } = require("./review");
 
@@ -65,6 +67,24 @@ test("the shell passes Claude's arguments through untouched", () => {
   assert.strictEqual(stdout.toString().split("\n")[0], "[a b] [$(id)] [it's]");
 });
 
+test("a missing clone is cloned into the projects folder, then reviewed from inside it", () => {
+  const dir = path.join(__dirname, "..", "tmp", "clone-test", "r");
+  const clone = { repoUrl: "https://github.com/o/r", dir };
+  const { stdout } = spawnSync("/bin/sh", buildShellArgs("/bin/sh", ["x y"], clone).map(a => a.replace(/^-ilc$/, "-c")),
+    { env: { PATH: `${__dirname}/test-bin:/usr/bin:/bin` }, input: "" });
+  const lines = stdout.toString().split("\n");
+  fs.rmSync(path.dirname(dir), { recursive: true, force: true });
+  assert.strictEqual(lines[0], `No local clone of https://github.com/o/r yet, cloning into ${dir}`);
+  assert.ok(lines.includes(`[repo] [clone] [https://github.com/o/r] [${dir}]`), lines.join("|"));
+  assert.ok(lines.includes("[x y]"), lines.join("|"));
+});
+
+test("clone folder is <projects>/<repo>, or <owner>-<repo> when taken", () => {
+  assert.strictEqual(selectCloneDir(PR, "/p", () => false), "/p/r");
+  assert.strictEqual(selectCloneDir(PR, "/p", dir => dir === "/p/r"), "/p/o-r");
+  assert.strictEqual(buildRepoUrl(PR), "https://github.com/o/r");
+});
+
 test("pty env drops nested-session and editor variables", () => {
   const env = buildPtyEnv({ PATH: "/bin", HOME: "/h", CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "cli", VSCODE_PID: "1",
     TERM_PROGRAM: "vscode", NODE_OPTIONS: "--x", ELECTRON_RUN_AS_NODE: "1" });
@@ -91,4 +111,7 @@ test("the terminal script runs Claude with every argument in the chosen folder",
   assert.ok(script.includes(`cd -- '/Users/me/My Projects/r' || exit 1`));
   assert.ok(script.includes(`'--permission-mode' 'auto' '/gp-nitin-review-pr https://github.com/o/r/pull/9'`));
   execFileSync("/bin/zsh", ["-n"], { input: script });
+  const cloneScript = buildReviewScript({ pr: PR, claudeArgs, cwd: "/p", clone: { repoUrl: "https://github.com/o/r", dir: "/p/r" } });
+  assert.ok(cloneScript.includes(`"\${SHELL:-/bin/zsh}" 'https://github.com/o/r' '/p/r' '-n'`), cloneScript);
+  execFileSync("/bin/zsh", ["-n"], { input: cloneScript });
 });

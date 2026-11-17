@@ -367,9 +367,11 @@ function renderPrRow(pr, kind) {
     </div></li>`;
 }
 
+const CLAUDE_MARK = '<svg class="claude-mark" viewBox="0 0 24 24" aria-hidden="true"><g fill="#D97757"><rect x="10.9" y="1.8" width="2.2" height="9.6" rx="1.1" transform="rotate(8 12 12)"/><rect x="10.9" y="3.8" width="2.2" height="7.6" rx="1.1" transform="rotate(38 12 12)"/><rect x="10.9" y="1.8" width="2.2" height="9.6" rx="1.1" transform="rotate(68 12 12)"/><rect x="10.9" y="3.8" width="2.2" height="7.6" rx="1.1" transform="rotate(98 12 12)"/><rect x="10.9" y="1.8" width="2.2" height="9.6" rx="1.1" transform="rotate(128 12 12)"/><rect x="10.9" y="3.8" width="2.2" height="7.6" rx="1.1" transform="rotate(158 12 12)"/><rect x="10.9" y="1.8" width="2.2" height="9.6" rx="1.1" transform="rotate(188 12 12)"/><rect x="10.9" y="3.8" width="2.2" height="7.6" rx="1.1" transform="rotate(218 12 12)"/><rect x="10.9" y="1.8" width="2.2" height="9.6" rx="1.1" transform="rotate(248 12 12)"/><rect x="10.9" y="3.8" width="2.2" height="7.6" rx="1.1" transform="rotate(278 12 12)"/><rect x="10.9" y="1.8" width="2.2" height="9.6" rx="1.1" transform="rotate(308 12 12)"/><rect x="10.9" y="3.8" width="2.2" height="7.6" rx="1.1" transform="rotate(338 12 12)"/></g></svg>';
+
 function renderReviewButton(pr) {
   const tip = dashboardBridge ? "Start a Claude review of this PR" : "Copy the Claude command for this PR";
-  return `<button type="button" class="claude-review" data-review-url="${escapeHtml(getSafeUrl(pr.url))}" title="${tip}">✦ Review with Claude</button>`;
+  return `<button type="button" class="claude-review" data-review-url="${escapeHtml(getSafeUrl(pr.url))}" title="${tip}">${CLAUDE_MARK}<span>Review with Claude</span></button>`;
 }
 
 const PR_LIST_HEADER = `<li class="pr-head" aria-hidden="true"><span></span><span></span>
@@ -977,10 +979,11 @@ function getReviewSkill() {
 }
 
 function flashButton(button, label, tip) {
-  const original = [button.textContent, button.title];
-  button.textContent = label;
+  const text = button.querySelector("span") || button;
+  const original = [text.textContent, button.title];
+  text.textContent = label;
   if (tip) button.title = tip;
-  setTimeout(() => { [button.textContent, button.title] = original; button.disabled = false; }, 4000);
+  setTimeout(() => { [text.textContent, button.title] = original; button.disabled = false; }, 4000);
 }
 
 // Desk app: opens a terminal running the skill. Browser: copies the command to paste into one.
@@ -990,7 +993,10 @@ async function startClaudeReview(button) {
   if (dashboardBridge?.startClaudeReview) {
     const result = await dashboardBridge.startClaudeReview(url).catch(() => ({ ok: false, error: "The desk app didn't answer." }));
     if (!result.ok) flashButton(button, "Couldn't start review", result.error);
-    else if (result.mode === "panel") flashButton(button, result.existing ? "✓ Already running below" : "✓ Started below", `Running in ${result.folder}`);
+    else if (result.mode === "panel") {
+      const label = result.existing ? "Already running below" : result.cloning ? "Cloning, then reviewing below" : "Started below";
+      flashButton(button, `✓ ${label}`, `Running in ${result.folder}`);
+    }
     else flashButton(button, `✓ Opened in ${result.terminalApp}`, `Running in ${result.folder}`);
     return;
   }
@@ -1012,7 +1018,7 @@ function bindReviewPanel() {
   dashboardBridge.onReviewPanel(({ open, height, count }) => {
     document.documentElement.style.setProperty("--review-panel-h", `${open ? height : 0}px`);
     button.hidden = !count;
-    button.textContent = `✦ Reviews (${count})`;
+    findEl("#reviews-label").textContent = `Reviews (${count})`;
     button.setAttribute("aria-pressed", String(open));
   });
 }
