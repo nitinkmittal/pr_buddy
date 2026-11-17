@@ -55,8 +55,9 @@ function resolveReviewSettings(saved, home = "") {
   };
 }
 
-function buildClaudeArgs(pr, review) {
-  const args = ["-n", `Review ${pr.owner}/${pr.repo}#${pr.number}`];
+// New review: a session ID we pick, so it can be resumed later. Re-review: resume it and run the skill again.
+function buildClaudeArgs(pr, review, { sessionId, resume = false }) {
+  const args = resume ? ["--resume", sessionId] : ["-n", `Review ${pr.owner}/${pr.repo}#${pr.number}`, "--session-id", sessionId];
   if (review.permissionMode) args.push("--permission-mode", review.permissionMode);
   if (review.model) args.push("--model", review.model);
   if (review.effort) args.push("--effort", review.effort);

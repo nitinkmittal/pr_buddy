@@ -9,6 +9,7 @@ const {
 } = require("./review");
 
 const PR = parsePullUrl("https://github.com/o/r/pull/9");
+const SESSION = { sessionId: "0f8fad5b-d9cb-469f-a165-70867728950e" };
 
 test("pull URLs are parsed into their parts", () => {
   assert.deepStrictEqual(parsePullUrl("https://github.com/global-partners/cft/pull/42"),
@@ -52,12 +53,17 @@ test("review settings expand ~ and fall back on bad values", () => {
   assert.strictEqual(resolveReviewSettings({ permission_mode: "" }, "/h").permissionMode, "");
 });
 
-test("Claude gets a session name, the chosen options and the skill prompt last", () => {
+test("Claude gets a session name and ID, the chosen options and the skill prompt last", () => {
   const review = resolveReviewSettings({ model: "opus", effort: "high", extra_args: "--verbose" }, "/h");
-  assert.deepStrictEqual(buildClaudeArgs(PR, review), ["-n", "Review o/r#9", "--permission-mode", "auto", "--model", "opus",
-    "--effort", "high", "--verbose", "/gp-nitin-review-pr https://github.com/o/r/pull/9"]);
-  assert.deepStrictEqual(buildClaudeArgs(PR, resolveReviewSettings({ permission_mode: "" }, "/h")),
-    ["-n", "Review o/r#9", "/gp-nitin-review-pr https://github.com/o/r/pull/9"]);
+  assert.deepStrictEqual(buildClaudeArgs(PR, review, SESSION), ["-n", "Review o/r#9", "--session-id", SESSION.sessionId,
+    "--permission-mode", "auto", "--model", "opus", "--effort", "high", "--verbose", "/gp-nitin-review-pr https://github.com/o/r/pull/9"]);
+  assert.deepStrictEqual(buildClaudeArgs(PR, resolveReviewSettings({ permission_mode: "" }, "/h"), SESSION),
+    ["-n", "Review o/r#9", "--session-id", SESSION.sessionId, "/gp-nitin-review-pr https://github.com/o/r/pull/9"]);
+});
+
+test("a re-review resumes the saved session and runs the skill again", () => {
+  assert.deepStrictEqual(buildClaudeArgs(PR, resolveReviewSettings({}, "/h"), { ...SESSION, resume: true }),
+    ["--resume", SESSION.sessionId, "--permission-mode", "auto", "/gp-nitin-review-pr https://github.com/o/r/pull/9"]);
 });
 
 test("the shell passes Claude's arguments through untouched", () => {
@@ -105,7 +111,7 @@ test("quoted values survive the shell unchanged", () => {
 });
 
 test("the terminal script runs Claude with every argument in the chosen folder", () => {
-  const claudeArgs = buildClaudeArgs(PR, resolveReviewSettings({}, "/h"));
+  const claudeArgs = buildClaudeArgs(PR, resolveReviewSettings({}, "/h"), SESSION);
   const script = buildReviewScript({ pr: PR, claudeArgs, cwd: "/Users/me/My Projects/r" });
   assert.ok(script.startsWith("#!/bin/zsh\n"));
   assert.ok(script.includes(`cd -- '/Users/me/My Projects/r' || exit 1`));

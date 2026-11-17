@@ -369,9 +369,27 @@ function renderPrRow(pr, kind) {
 
 const CLAUDE_MARK = '<svg class="claude-mark" viewBox="0 0 100 100" aria-hidden="true"><path fill="#D97757" d="m19.6 66.5 19.7-11 .3-1-.3-.5h-1l-3.3-.2-11.2-.3L14 53l-9.5-.5-2.4-.5L0 49l.2-1.5 2-1.3 2.9.2 6.3.5 9.5.6 6.9.4L38 49.1h1.6l.2-.7-.5-.4-.4-.4L29 41l-10.6-7-5.6-4.1-3-2-1.5-2-.6-4.2 2.7-3 3.7.3.9.2 3.7 2.9 8 6.1L37 36l1.5 1.2.6-.4.1-.3-.7-1.1L33 25l-6-10.4-2.7-4.3-.7-2.6c-.3-1-.4-2-.4-3l3-4.2L28 0l4.2.6L33.8 2l2.6 6 4.1 9.3L47 29.9l2 3.8 1 3.4.3 1h.7v-.5l.5-7.2 1-8.7 1-11.2.3-3.2 1.6-3.8 3-2L61 2.6l2 2.9-.3 1.8-1.1 7.7L59 27.1l-1.5 8.2h.9l1-1.1 4.1-5.4 6.9-8.6 3-3.5L77 13l2.3-1.8h4.3l3.1 4.7-1.4 4.9-4.4 5.6-3.7 4.7-5.3 7.1-3.2 5.7.3.4h.7l12-2.6 6.4-1.1 7.6-1.3 3.5 1.6.4 1.6-1.4 3.4-8.2 2-9.6 2-14.3 3.3-.2.1.2.3 6.4.6 2.8.2h6.8l12.6 1 3.3 2 1.9 2.7-.3 2-5.1 2.6-6.8-1.6-16-3.8-5.4-1.3h-.8v.4l4.6 4.5 8.3 7.5L89 80.1l.5 2.4-1.3 2-1.4-.2-9.2-7-3.6-3-8-6.8h-.5v.7l1.8 2.7 9.8 14.7.5 4.5-.7 1.4-2.6 1-2.7-.6-5.8-8-6-9-4.7-8.2-.5.4-2.9 30.2-1.3 1.5-3 1.2-2.5-2-1.4-3 1.4-6.2 1.6-8 1.3-6.4 1.2-7.9.7-2.6v-.2H49L43 72l-9 12.3-7.2 7.6-1.7.7-3-1.5.3-2.8L24 86l10-12.8 6-7.9 4-4.6-.1-.5h-.3L17.2 77.4l-4.7.6-2-2 .2-3 1-1 8-5.5Z"/></svg>';
 
+// PR URLs whose earlier Claude session can be resumed (desk app only).
+let resumableReviews = new Set();
+
 function renderReviewButton(pr) {
-  const tip = dashboardBridge ? "Start a Claude review of this PR" : "Copy the Claude command for this PR";
-  return `<button type="button" class="claude-review" data-review-url="${escapeHtml(getSafeUrl(pr.url))}" title="${tip}">${CLAUDE_MARK}<span>Review with Claude</span></button>`;
+  const url = escapeHtml(getSafeUrl(pr.url));
+  if (!dashboardBridge) {
+    return `<button type="button" class="claude-review" data-review-url="${url}" title="Copy the Claude command for this PR">${CLAUDE_MARK}<span>Review with Claude</span></button>`;
+  }
+  if (!resumableReviews.has(pr.url)) {
+    return `<button type="button" class="claude-review" data-review-url="${url}" title="Start a Claude review of this PR">${CLAUDE_MARK}<span>Review with Claude</span></button>`;
+  }
+  return `<span class="review-actions"><button type="button" class="claude-review" data-review-url="${url}" title="Resume your earlier Claude session for this PR and review it again">${CLAUDE_MARK}<span>Re-review with Claude</span></button>`
+    + `<button type="button" class="link review-fresh" data-review-url="${url}" data-review-fresh="1" title="Start a new Claude session instead of resuming the earlier one">New session</button></span>`;
+}
+
+async function refreshResumableReviews() {
+  if (!dashboardBridge?.listReviewSessions) return;
+  const urls = await dashboardBridge.listReviewSessions().catch(() => []);
+  const changed = urls.length !== resumableReviews.size || urls.some(url => !resumableReviews.has(url));
+  resumableReviews = new Set(urls);
+  if (changed) renderWorkspace();
 }
 
 const PR_LIST_HEADER = `<li class="pr-head" aria-hidden="true"><span></span><span></span>
@@ -987,17 +1005,23 @@ function flashButton(button, label, tip) {
 }
 
 // Desk app: opens a terminal running the skill. Browser: copies the command to paste into one.
+function describeReviewStart(result) {
+  if (result.existing) return "Already running below";
+  const where = result.mode === "panel" ? "below" : `in ${result.terminalApp}`;
+  if (result.cloning) return `Cloning, then reviewing ${where}`;
+  return `${result.resumed ? "Resumed" : "Started"} ${where}`;
+}
+
 async function startClaudeReview(button) {
   const url = button.dataset.reviewUrl;
   button.disabled = true;
   if (dashboardBridge?.startClaudeReview) {
-    const result = await dashboardBridge.startClaudeReview(url).catch(() => ({ ok: false, error: "The desk app didn't answer." }));
-    if (!result.ok) flashButton(button, "Couldn't start review", result.error);
-    else if (result.mode === "panel") {
-      const label = result.existing ? "Already running below" : result.cloning ? "Cloning, then reviewing below" : "Started below";
-      flashButton(button, `✓ ${label}`, `Running in ${result.folder}`);
-    }
-    else flashButton(button, `✓ Opened in ${result.terminalApp}`, `Running in ${result.folder}`);
+    const fresh = button.dataset.reviewFresh === "1";
+    const result = await dashboardBridge.startClaudeReview(url, fresh).catch(() => ({ ok: false, error: "The desk app didn't answer." }));
+    if (result.ok) flashButton(button, `✓ ${describeReviewStart(result)}`, `Running in ${result.folder}`);
+    else flashButton(button, "Couldn't start review", result.error);
+    // Re-rendering now would wipe the confirmation, so pick up the new session after it has been read.
+    setTimeout(refreshResumableReviews, 4500);
     return;
   }
   if (!settings?.claude_review) await loadSettings().catch(() => {});
@@ -1013,6 +1037,9 @@ async function startClaudeReview(button) {
 // The desk app docks its review panel over the bottom of this window; keep the page scrollable above it.
 function bindReviewPanel() {
   if (!dashboardBridge?.onReviewPanel) return;
+  refreshResumableReviews();
+  // Sessions can disappear (e.g. deleted in Claude), so check again whenever the window comes back.
+  window.addEventListener("focus", refreshResumableReviews);
   const button = findEl("#btn-reviews");
   button.addEventListener("click", () => dashboardBridge.toggleReviewPanel());
   dashboardBridge.onReviewPanel(({ open, height, count }) => {
@@ -1071,7 +1098,7 @@ function bindFilterControls() {
   findEl("#btn-clear-filters").addEventListener("click", clearAll);
   findEl(".workspace").addEventListener("click", e => {
     if (e.target.closest('[data-action="clear-filters"]')) clearAll();
-    const reviewButton = e.target.closest(".claude-review");
+    const reviewButton = e.target.closest(".claude-review, .review-fresh");
     if (reviewButton && !reviewButton.disabled) startClaudeReview(reviewButton);
   });
 }

@@ -136,6 +136,10 @@ You answer the skill's prompts (approve or skip each finding) right there.
 - **▾** hides the panel (reviews keep running), **⤢** makes it taller, and **Reviews (n)** in the header brings it back.
 - Closing the dashboard while reviews run only hides it, so nothing is lost. Quitting PR Buddy ends them.
 - When Claude finishes, the tab keeps a shell open in the same folder (e.g. for `claude -c`).
+- **Re-review in the same session.** Each review starts with its own Claude session ID, which PR Buddy remembers per PR.
+  Once a PR has one, its button reads **Re-review with Claude** and resumes that session (`claude --resume <id>`), in
+  the same folder, then runs the skill again, so Claude still has the earlier findings and discussion. **New session**
+  next to it starts over. Sessions you've deleted in Claude are forgotten automatically.
 
 Reviews run in auto mode by default, always from inside your local clone so Claude sees the repo's code and `CLAUDE.md`.
 PR Buddy looks for any folder directly under `~/Projects` whose `origin` is the PR's repository (so renamed folders

@@ -1,6 +1,7 @@
 // PR Buddy desk bot: a frameless, transparent, always-on-top window showing the bot from the Docker server.
 const { app, BrowserWindow, ipcMain, Menu, Notification, net, screen, session, shell } = require("electron");
 const { execFile } = require("node:child_process");
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -10,6 +11,7 @@ const {
   resolveReviewSettings, selectCloneDir,
 } = require("./review");
 const { createReviewPanel } = require("./review-panel");
+const { createSessionStore } = require("./review-sessions");
 
 const SERVER = process.env.PR_BUDDY_URL || "http://localhost:8787";
 const SERVER_ORIGIN = new URL(SERVER).origin;
@@ -35,6 +37,10 @@ let drag = null;
 let botSyncTimer = null;
 let stopping = false;
 const reviewPanel = createReviewPanel({ onChange: sendPanelStatus });
+const sessionStore = createSessionStore(
+  path.join(app.getPath("userData"), "review-sessions.json"),
+  process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"),
+);
 
 const getPositionFile = () => path.join(app.getPath("userData"), "position.json");
 
@@ -241,23 +247,42 @@ function openReviewInTerminalApp({ pr, claudeArgs, cwd, clone, terminalApp }) {
   });
 }
 
-// Starts an interactive Claude session already running the review skill on this PR: in the panel, or a terminal app.
-async function startClaudeReview(url) {
+// Starts an interactive Claude session running the review skill on this PR, in the panel or a terminal app.
+// The PR's earlier session is resumed (same folder, same conversation) unless a fresh one is asked for.
+async function startClaudeReview(url, { fresh = false } = {}) {
   const pr = parsePullUrl(url);
   if (!pr) return { ok: false, error: "Not a pull request link." };
   const review = await getReviewSettings();
-  const { cwd, cloneDir } = await resolveReviewFolder(pr, review.reposDir);
-  const clone = cloneDir ? { repoUrl: buildRepoUrl(pr), dir: cloneDir } : null;
-  const folder = cloneDir || cwd;
-  const claudeArgs = buildClaudeArgs(pr, review);
-  if (review.openIn === "terminal") return openReviewInTerminalApp({ pr, claudeArgs, cwd, clone, terminalApp: review.terminalApp });
+  const saved = fresh ? null : sessionStore.getSession(pr.url);
+  let cwd = saved?.cwd;
+  let clone = null;
+  if (!saved) {
+    const found = await resolveReviewFolder(pr, review.reposDir);
+    cwd = found.cwd;
+    clone = found.cloneDir ? { repoUrl: buildRepoUrl(pr), dir: found.cloneDir } : null;
+  }
+  const sessionId = saved?.sessionId || crypto.randomUUID();
+  const folder = clone?.dir || cwd;
+  const claudeArgs = buildClaudeArgs(pr, review, { sessionId, resume: Boolean(saved) });
+  const details = { folder, resumed: Boolean(saved), cloning: Boolean(clone) };
+  const remember = () => { if (!saved) sessionStore.saveSession(pr.url, sessionId, folder); };
+
+  if (review.openIn === "terminal") {
+    const result = await openReviewInTerminalApp({ pr, claudeArgs, cwd, clone, terminalApp: review.terminalApp });
+    if (result.ok) remember();
+    return { ...result, ...details };
+  }
   const shell = resolveLoginShell();
   try {
     const { existing } = reviewPanel.startSession({
-      key: pr.url, title: `${pr.repo}#${pr.number}`, tip: `${pr.owner}/${pr.repo}#${pr.number} in ${folder}`,
+      key: pr.url, title: `${pr.repo}#${pr.number}`,
+      tip: `${pr.owner}/${pr.repo}#${pr.number} in ${folder}${saved ? " (resumed)" : ""}\nSession ${sessionId}`,
       file: shell, args: buildShellArgs(shell, claudeArgs, clone), cwd, env: buildPtyEnv(process.env),
     });
-    return { ok: true, mode: "panel", existing, folder, cloning: Boolean(clone) };
+    // A tab already running for this PR keeps its own session.
+    if (existing) return { ok: true, mode: "panel", existing, folder };
+    remember();
+    return { ok: true, mode: "panel", existing, ...details };
   } catch (err) {
     return { ok: false, error: `Couldn't start the terminal: ${err.message}` };
   }
@@ -371,8 +396,9 @@ if (!app.requestSingleInstanceLock()) {
     if (message?.type === "show-bot") minimizeDashboard();
     if (message?.type === "preview-sound") playSound(message.sound);
   });
-  ipcMain.handle("claude-review", (event, url) =>
-    (checkDashboardSender(event) ? startClaudeReview(String(url)) : { ok: false, error: "Not allowed." }));
+  ipcMain.handle("claude-review", (event, url, options) =>
+    (checkDashboardSender(event) ? startClaudeReview(String(url), { fresh: options?.fresh === true }) : { ok: false, error: "Not allowed." }));
+  ipcMain.handle("claude-review-sessions", event => (checkDashboardSender(event) ? sessionStore.listResumable() : []));
   ipcMain.on("review-panel", event => { if (checkDashboardSender(event)) reviewPanel.toggle(); });
   app.whenReady().then(() => {
     // Shown while the dashboard is open; ⌘Q here quits everything, Edit gives copy/paste in the search box.

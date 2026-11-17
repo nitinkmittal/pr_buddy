@@ -4,7 +4,8 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("prBuddyDashboard", {
   showBot: () => ipcRenderer.send("dashboard", { type: "show-bot" }),
   previewSound: sound => ipcRenderer.send("dashboard", { type: "preview-sound", sound: String(sound) }),
-  startClaudeReview: url => ipcRenderer.invoke("claude-review", String(url)),
+  startClaudeReview: (url, fresh = false) => ipcRenderer.invoke("claude-review", String(url), { fresh: fresh === true }),
+  listReviewSessions: () => ipcRenderer.invoke("claude-review-sessions"),
   toggleReviewPanel: () => ipcRenderer.send("review-panel"),
   onReviewPanel: callback => ipcRenderer.on("review-panel", (_event, status) => callback(status)),
 });
