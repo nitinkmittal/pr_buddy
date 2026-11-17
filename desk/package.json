@@ -9,9 +9,9 @@
     "test": "node --test"
   },
   "devDependencies": {
-    "electron": "44.7.0"
+    "electron": "44.10.1"
   },
   "allowScripts": {
-    "electron@44.7.0": true
+    "electron@44.10.1": true
   }
 }
