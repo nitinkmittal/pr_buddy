@@ -351,6 +351,7 @@ function renderPrRow(pr, kind) {
   if (kind === "mine") meta.push(`<span>💬 ${escapeHtml(pr.comments)}</span>`);
   else meta.push(`<span>${escapeHtml(pr.author)}${bot}</span>`);
   meta.push(`<span>Updated ${formatRelativeTime(pr.updated_at)}</span>`);
+  if (kind !== "mine") meta.push(renderReviewButton(pr));
   const reviews = summarizeReviews(pr);
   const checks = summarizeChecks(pr);
   return `<li class="pr-row">
@@ -364,6 +365,11 @@ function renderPrRow(pr, kind) {
       <span class="cell">${renderStatus(summarizeState(pr, reviews, checks))}</span>
       <span class="cell">${renderSize(pr)}</span>
     </div></li>`;
+}
+
+function renderReviewButton(pr) {
+  const tip = dashboardBridge ? "Open a terminal and start a Claude review of this PR" : "Copy the Claude command for this PR";
+  return `<button type="button" class="claude-review" data-review-url="${escapeHtml(getSafeUrl(pr.url))}" title="${tip}">✦ Review with Claude</button>`;
 }
 
 const PR_LIST_HEADER = `<li class="pr-head" aria-hidden="true"><span></span><span></span>
@@ -902,6 +908,7 @@ function fillSettingsForm(s, eventTypes, sounds = []) {
   getField(form, "quiet_hours.enabled").checked = s.quiet_hours.enabled;
   getField(form, "quiet_hours.start").value = s.quiet_hours.start;
   getField(form, "quiet_hours.end").value = s.quiet_hours.end;
+  for (const key of ["skill", "repos_dir", "terminal_app"]) getField(form, `claude_review.${key}`).value = s.claude_review[key];
   findEl("#notify-options").innerHTML = eventTypes.map(t => {
     const [icon, label] = EVENT_LABELS[t] || ["", t];
     return `<label class="check"><input type="checkbox" name="notify.${t}" ${s.notify[t] ? "checked" : ""}> ${icon} ${label}</label>`;
@@ -929,6 +936,11 @@ function readSettingsForm() {
       end: getField(form, "quiet_hours.end").value || "08:00",
     },
     notify,
+    claude_review: {
+      skill: getField(form, "claude_review.skill").value.trim(),
+      repos_dir: getField(form, "claude_review.repos_dir").value.trim(),
+      terminal_app: getField(form, "claude_review.terminal_app").value.trim(),
+    },
   };
 }
 
@@ -956,6 +968,39 @@ async function saveSettings() {
   status.textContent = "";
   renderAll();
   return true;
+}
+
+/* Claude review */
+
+function getReviewSkill() {
+  return settings?.claude_review?.skill || "gp-nitin-review-pr";
+}
+
+function flashButton(button, label, tip) {
+  const original = [button.textContent, button.title];
+  button.textContent = label;
+  if (tip) button.title = tip;
+  setTimeout(() => { [button.textContent, button.title] = original; button.disabled = false; }, 4000);
+}
+
+// Desk app: opens a terminal running the skill. Browser: copies the command to paste into one.
+async function startClaudeReview(button) {
+  const url = button.dataset.reviewUrl;
+  button.disabled = true;
+  if (dashboardBridge?.startClaudeReview) {
+    const result = await dashboardBridge.startClaudeReview(url).catch(() => ({ ok: false, error: "The desk app didn't answer." }));
+    if (result.ok) flashButton(button, `✓ Opened in ${result.terminalApp}`, `Running in ${result.folder}`);
+    else flashButton(button, "Couldn't start review", result.error);
+    return;
+  }
+  if (!settings?.claude_review) await loadSettings().catch(() => {});
+  const command = `claude "/${getReviewSkill()} ${url}"`;
+  try {
+    await navigator.clipboard.writeText(command);
+    flashButton(button, "✓ Command copied", command);
+  } catch {
+    flashButton(button, "Copy failed", command);
+  }
 }
 
 /* Wiring */
@@ -1004,7 +1049,11 @@ function bindFilterControls() {
   });
   const clearAll = () => { ui.filters[ui.tab] = { ...DEFAULT_FILTERS, sort: getFilters().sort }; saveUiState(); renderWorkspace(); };
   findEl("#btn-clear-filters").addEventListener("click", clearAll);
-  findEl(".workspace").addEventListener("click", e => { if (e.target.closest('[data-action="clear-filters"]')) clearAll(); });
+  findEl(".workspace").addEventListener("click", e => {
+    if (e.target.closest('[data-action="clear-filters"]')) clearAll();
+    const reviewButton = e.target.closest(".claude-review");
+    if (reviewButton && !reviewButton.disabled) startClaudeReview(reviewButton);
+  });
 }
 
 function bindUi() {

@@ -2,8 +2,10 @@
 const { app, BrowserWindow, ipcMain, Menu, Notification, net, screen, session, shell } = require("electron");
 const { execFile } = require("node:child_process");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const { checkSameOrigin, checkWebUrl, parseUrl } = require("./urls");
+const { buildReviewScript, checkRemoteMatches, parsePullUrl, resolveReviewSettings } = require("./review");
 
 const SERVER = process.env.PR_BUDDY_URL || "http://localhost:8787";
 const SERVER_ORIGIN = new URL(SERVER).origin;
@@ -16,6 +18,7 @@ const DEFAULT_SOUND = "Tink";
 const DASHBOARD_SIZE = { width: 1500, height: 950 };
 const REPO_ROOT = path.join(__dirname, "..");
 const STOP_TIMEOUT_MS = 20000;
+const REVIEW_SCRIPT_DIR = path.join(REPO_ROOT, "tmp", "reviews");
 const BOT_SYNC_DELAY_MS = 150;
 // Safety net in case macOS changes window state without telling us.
 const BOT_CHECK_INTERVAL_MS = 5000;
@@ -170,6 +173,45 @@ function showNotification({ title, body, url }) {
   note.show();
 }
 
+async function getReviewSettings() {
+  try {
+    const resp = await net.fetch(`${SERVER}/api/settings`);
+    return resolveReviewSettings((await resp.json()).settings?.claude_review, os.homedir());
+  } catch {
+    return resolveReviewSettings({}, os.homedir());
+  }
+}
+
+// The PR's local clone if <repos_dir>/<repo> is one, so the skill can use git; else the projects folder.
+function resolveReviewFolder(pr, reposDir) {
+  const clone = path.join(reposDir, pr.repo);
+  return new Promise(resolve => {
+    execFile("git", ["-C", clone, "remote", "get-url", "origin"], (err, stdout) => {
+      if (!err && checkRemoteMatches(stdout, pr.owner, pr.repo)) resolve(clone);
+      else resolve(fs.existsSync(reposDir) ? reposDir : os.homedir());
+    });
+  });
+}
+
+// Opens an interactive Claude session in a terminal window, already running the review skill on this PR.
+async function startClaudeReview(url) {
+  const pr = parsePullUrl(url);
+  if (!pr) return { ok: false, error: "Not a pull request link." };
+  const { skill, terminalApp, reposDir } = await getReviewSettings();
+  const cwd = await resolveReviewFolder(pr, reposDir);
+  fs.mkdirSync(REVIEW_SCRIPT_DIR, { recursive: true });
+  // The script deletes itself once the terminal has started it.
+  const script = path.join(REVIEW_SCRIPT_DIR, `review-${pr.repo}-${pr.number}-${Date.now()}.command`);
+  fs.writeFileSync(script, buildReviewScript({ pr, skill, cwd }), { mode: 0o700 });
+  return new Promise(resolve => {
+    execFile("open", ["-a", terminalApp, script], err => {
+      if (!err) return resolve({ ok: true, folder: cwd, terminalApp });
+      fs.rmSync(script, { force: true });
+      resolve({ ok: false, error: `Couldn't open ${terminalApp}. Check the terminal app in Settings.` });
+    });
+  });
+}
+
 function checkNow() {
   net.request({ method: "POST", url: `${SERVER}/api/refresh` }).on("error", () => {}).end();
 }
@@ -270,12 +312,15 @@ if (!app.requestSingleInstanceLock()) {
   app.setName("PR Buddy");
   app.dock?.hide();
   ipcMain.on("buddy", handleMessage);
+  // Only the dashboard window's own page may ask for these.
+  const checkDashboardSender = event => event.sender === dashboard?.webContents && checkServerUrl(event.senderFrame?.url);
   ipcMain.on("dashboard", (event, message) => {
-    // Only the dashboard window's own page, and only this one request.
-    if (event.sender !== dashboard?.webContents || !checkServerUrl(event.senderFrame?.url)) return;
+    if (!checkDashboardSender(event)) return;
     if (message?.type === "show-bot") minimizeDashboard();
     if (message?.type === "preview-sound") playSound(message.sound);
   });
+  ipcMain.handle("claude-review", (event, url) =>
+    (checkDashboardSender(event) ? startClaudeReview(String(url)) : { ok: false, error: "Not allowed." }));
   app.whenReady().then(() => {
     // Shown while the dashboard is open; ⌘Q here quits everything, Edit gives copy/paste in the search box.
     Menu.setApplicationMenu(Menu.buildFromTemplate([

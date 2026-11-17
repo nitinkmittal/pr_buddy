@@ -30,7 +30,7 @@ DEFAULT_SOUND = "Tink"
 # The bot and every open dashboard need these live, not just at startup.
 ALERT_KEYS = ("desktop_notifications", "sound", "sound_name", "quiet_hours")
 # Changing these doesn't need a fresh GitHub check.
-DISPLAY_ONLY_KEYS = {"theme"}
+DISPLAY_ONLY_KEYS = {"theme", "claude_review"}
 
 DEFAULT_SETTINGS = {
     "poll_interval_seconds": 60,
@@ -45,12 +45,18 @@ DEFAULT_SETTINGS = {
     "sound_name": DEFAULT_SOUND,
     "quiet_hours": {"enabled": False, "start": "19:00", "end": "08:00"},
     "notify": {t: t not in ("review_request_cleared", "checks_passed") for t in EVENT_TYPES},
+    # The desk app opens a terminal running `claude "/<skill> <PR url>"` in <repos_dir>/<repo> when that clone exists.
+    "claude_review": {"skill": "gp-nitin-review-pr", "repos_dir": "~/Projects", "terminal_app": "Terminal"},
 }
 
 MIN_POLL_SECONDS = 20
 MAX_POLL_SECONDS = 3600
 BOOL_KEYS = ("include_team_requests", "include_drafts", "desktop_notifications", "sound")
 TIME_PATTERN = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+# These end up in a shell script on the Mac, so keep them to plain names and paths.
+SKILL_PATTERN = re.compile(r"^[A-Za-z0-9][\w:.-]{0,99}$")
+TERMINAL_APP_PATTERN = re.compile(r"^[\w][\w .-]{0,59}$")
+REPOS_DIR_PATTERN = re.compile(r"^[~/][^\x00-\x1f\x7f]{0,499}$")
 
 log = logging.getLogger("pr-buddy")
 
@@ -107,7 +113,22 @@ def validate_settings(settings: dict) -> dict:
         raise SettingsError("Quiet hours need an on/off flag and HH:MM start and end times.")
     if not all(isinstance(v, bool) for v in settings["notify"].values()):
         raise SettingsError("Alert choices must be true or false.")
+    settings["claude_review"] = validate_claude_review(settings["claude_review"])
     return settings
+
+
+def validate_claude_review(review: dict) -> dict:
+    cleaned = {k: v.strip() if isinstance(v, str) else v for k, v in review.items()}
+    cleaned["skill"] = cleaned["skill"].lstrip("/") if isinstance(cleaned["skill"], str) else cleaned["skill"]
+    checks = (
+        ("skill", SKILL_PATTERN, "Claude review skill must be a skill name like gp-nitin-review-pr."),
+        ("repos_dir", REPOS_DIR_PATTERN, "Projects folder must be a path starting with ~ or /."),
+        ("terminal_app", TERMINAL_APP_PATTERN, "Terminal app must be an app name like Terminal or iTerm."),
+    )
+    for key, pattern, message in checks:
+        if not isinstance(cleaned[key], str) or not pattern.match(cleaned[key]):
+            raise SettingsError(message)
+    return cleaned
 
 
 def write_json_atomic(path: Path, data) -> None:

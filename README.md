@@ -126,6 +126,16 @@ The page has four tabs:
 Each active filter shows as a removable chip above the list. Filters and the selected tab are remembered per tab in this browser.
 These filters only change what you see. To stop alerts from a repo, use *Settings → Repositories to watch*.
 
+## Review with Claude
+
+Rows in *To review* and *Reviewed* have a **✦ Review with Claude** button. In the desk app it opens a Terminal window
+running `claude "/gp-nitin-review-pr <PR link>"`, so the review starts right away and you answer the skill's prompts
+(approve or skip each finding) in that window. When the review ends, the window keeps a shell open in the same folder.
+
+The terminal starts in your local clone when `~/Projects/<repo>` is one whose `origin` is that repository, so the skill
+can use `git`. Otherwise it starts in `~/Projects`. In a plain browser tab the button copies the command instead.
+Change the skill, projects folder or terminal app (e.g. `iTerm`) in *Settings → Review with Claude*.
+
 ## Themes
 
 Click **◐ Theme** to choose *Match system* or one of six palettes:
@@ -145,6 +155,7 @@ Click **⚙ Settings** in the UI. Changes apply immediately and are saved to `da
 | Desktop notifications / sound | on, Tink | Pick any macOS system sound (Basso, Glass, Submarine…) or PR Buddy's chirp, and use **▶ Preview** to hear it. Alert settings apply to the desk bot immediately. |
 | Quiet hours | off | Uses your Mac's local time; the bot still updates, it just stays silent |
 | Notify me when… | all except "cleared" and "checks passed" | One toggle per event type |
+| Review with Claude | `gp-nitin-review-pr`, `~/Projects`, Terminal | Skill to run, where your clones live, and which terminal app opens |
 | GitHub GraphQL endpoint | `https://api.github.com/graphql` | GitHub Enterprise: `https://HOST/api/graphql` |
 
 Port: set `PR_BUDDY_PORT` in `.env` (default `8787`). The server listens on `127.0.0.1` only.
@@ -196,6 +207,8 @@ PR Buddy holds a GitHub token, so it's locked down:
   escaped, and only `http(s)` links are rendered.
 - **Desk app.** Its windows are sandboxed and can't navigate away from PR Buddy. Only `http(s)` links are handed to the
   OS. Messages are accepted only from the bot's own page. Browser permissions other than notifications are denied.
+  *Review with Claude* accepts only a plain `https://HOST/owner/repo/pull/N` link and settings limited to plain names and
+  paths. Every value is shell-quoted in the generated script, which deletes itself once the terminal starts it.
 - **Container.** It runs as a non-root user on a read-only filesystem, with all Linux capabilities dropped and
   `no-new-privileges`.
 - **Dependencies.** Versions are pinned. `pip-audit` and `npm audit` were clean at the time of writing.

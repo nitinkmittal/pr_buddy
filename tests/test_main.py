@@ -41,6 +41,10 @@ def test_same_origin_change_is_allowed(client):
     {"poll_interval_seconds": "soon"},
     {"sound": "true"},
     {"quiet_hours": {"start": "25:99"}},
+    {"claude_review": {"skill": "x; rm -rf ~"}},
+    {"claude_review": {"repos_dir": "relative/path"}},
+    {"claude_review": {"repos_dir": "~/Projects\nrm -rf ~"}},
+    {"claude_review": {"terminal_app": "Terminal'; open -a Calculator"}},
     ["not", "an", "object"],
 ])
 def test_invalid_settings_are_rejected_and_not_saved(client, payload):
@@ -55,6 +59,12 @@ def test_valid_settings_are_saved(client):
     assert resp.status_code == 200
     saved = client.get("/api/settings").json()["settings"]
     assert saved["github_graphql_url"] == "https://ghe.example.com/api/graphql" and saved["poll_interval_seconds"] == 90
+
+
+def test_claude_review_settings_are_trimmed_and_saved(client):
+    resp = client.put("/api/settings", json={"claude_review": {"skill": " /my-review ", "repos_dir": "~/code", "terminal_app": "iTerm"}})
+    assert resp.status_code == 200
+    assert client.get("/api/settings").json()["settings"]["claude_review"] == {"skill": "my-review", "repos_dir": "~/code", "terminal_app": "iTerm"}
 
 
 def test_malformed_json_is_rejected(client):
