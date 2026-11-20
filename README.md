@@ -134,7 +134,7 @@ The page has three tabs:
 - **Others' PRs**: open PRs you're asked to review or have already reviewed. Each row has a **you** line showing where
   you stand:
   - **Status:** *Review requested*, *Re-review requested* (the author asked again after your review), *Author replied
-    to you*, *Waiting on author* or *You approved*.
+    to you* (only replies since your latest review count; older ones you've already answered with that review), *Waiting on author* or *You approved*.
   - **Your comments:** how many of the conversations you started the author has resolved, has replied to, or changed
     the code under without replying (*code changed*, often a fix nobody marked resolved). It also counts how many have
     no reply yet.
@@ -215,7 +215,8 @@ So two people don't review the same PR at once, starting a review first posts a 
 
 - **Your teammates see it.** Their PR Buddy shows *👀 you reviewing* on that PR, and its button changes to
   **Review anyway**, which asks before going ahead.
-- **It expires.** A comment only counts for the skip time, 30 minutes by default.
+- **It expires.** A comment only counts for the skip time, 30 minutes by default, and ends early once that person
+  submits their review.
 - **It's checked fresh.** PR Buddy asks GitHub again right before posting, so two people clicking at the same moment
   still see each other.
 - **Re-reviews don't repeat it.** No second comment is posted while your own is still recent.

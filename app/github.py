@@ -1,4 +1,5 @@
 import asyncio
+from datetime import datetime
 import fnmatch
 import os
 import ssl
@@ -23,7 +24,7 @@ PR_FIELDS = """
   reviewThreads(first: 100) { nodes {
     isResolved isOutdated
     comments(first: 1) { totalCount nodes { author { login } } }
-    latest: comments(last: 1) { nodes { author { login } } }
+    latest: comments(last: 1) { nodes { author { login } createdAt } }
   } }
   comments(last: 20) { nodes { author { login } createdAt body } }
 """
@@ -140,6 +141,16 @@ def build_claim_comment(login: str) -> str:
     return f"👀 {login} started reviewing this PR with Claude\n{CLAIM_MARKER}"
 
 
+def drop_finished_claims(claims: list[dict], reviews: list[dict]) -> list[dict]:
+    """A "started reviewing" claim ends once that person submits a review after it."""
+    reviewed_at = {r["author"]: r.get("submitted_at") or "" for r in reviews}
+    return [c for c in claims if not reviewed_at.get(c["login"]) or parse_time(reviewed_at[c["login"]]) < parse_time(c["at"])]
+
+
+def parse_time(value: str) -> datetime:
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
 def parse_threads(thread_nodes: list[dict]) -> list[dict]:
     """Each review conversation: who started it, whether it's resolved, and who spoke last."""
     threads = []
@@ -149,6 +160,7 @@ def parse_threads(thread_nodes: list[dict]) -> list[dict]:
         threads.append({
             "by": (first.get("author") or {}).get("login", "ghost"),
             "last_by": (last.get("author") or {}).get("login", "ghost"),
+            "last_at": last.get("createdAt"),
             "resolved": bool(thread.get("isResolved")),
             "outdated": bool(thread.get("isOutdated")),
             "comments": (thread.get("comments") or {}).get("totalCount") or 1,
@@ -215,7 +227,7 @@ def parse_pull_request(node: dict) -> dict:
         "unresolved_threads": count_unresolved_threads((node.get("reviewThreads") or {}).get("nodes") or []),
         "threads": parse_threads((node.get("reviewThreads") or {}).get("nodes") or []),
         "pending_reviewers": reviewers,
-        "review_claims": parse_review_claims((node.get("comments") or {}).get("nodes") or []),
+        "review_claims": drop_finished_claims(parse_review_claims((node.get("comments") or {}).get("nodes") or []), reviews),
         "reviews": reviews,
     }
 

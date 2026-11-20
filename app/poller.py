@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 import httpx
 
 from . import settings as settings_store
-from .github import GitHubClient, GitHubError, PartialResultsError, build_claim_comment
+from .github import GitHubClient, GitHubError, PartialResultsError, build_claim_comment, drop_finished_claims
 from .tracker import (
     build_closed_events,
     build_mine_events,
@@ -129,6 +129,7 @@ class Poller:
         review = settings["claude_review"]
         client = self.get_client(settings)
         viewer, claims = await client.fetch_claims(pr_id)
+        claims = drop_finished_claims(claims, (self.find_pr(pr_id) or {}).get("reviews") or [])
         since = datetime.now(timezone.utc) - timedelta(minutes=review["claim_minutes"])
         recent = [c for c in claims if datetime.fromisoformat(c["at"]) >= since]
         others = [c for c in recent if c["login"] != viewer]

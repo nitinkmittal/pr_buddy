@@ -2,7 +2,7 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 
 from app import poller as poller_module
-from app.github import CLAIM_MARKER, build_claim_comment, parse_review_claims
+from app.github import CLAIM_MARKER, build_claim_comment, drop_finished_claims, parse_review_claims
 from tests.test_tracker import build_pr
 
 
@@ -67,3 +67,22 @@ def test_announcing_can_be_turned_off(tmp_path, monkeypatch):
     assert result == {"status": "ok", "posted": False} and not client.posted
     result, client, _ = run_claim(tmp_path, monkeypatch, [build_comment("alice", 45)])
     assert result["status"] == "claimed"
+
+
+def test_a_claim_ends_once_that_person_submits_a_review():
+    claims = [{"login": "me", "at": "2026-01-01T10:00:00Z"}, {"login": "alice", "at": "2026-01-01T10:00:00Z"}]
+    reviews = [{"author": "me", "submitted_at": "2026-01-01T10:20:00Z"}, {"author": "alice", "submitted_at": "2026-01-01T09:00:00Z"}]
+    assert drop_finished_claims(claims, reviews) == [{"login": "alice", "at": "2026-01-01T10:00:00Z"}]
+    assert drop_finished_claims(claims, []) == claims
+
+
+def test_a_teammate_who_already_reviewed_no_longer_blocks(tmp_path, monkeypatch):
+    done = build_pr("P")
+    done["reviews"] = [{"author": "alice", "state": "APPROVED", "submitted_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}]
+    monkeypatch.setattr(poller_module, "STATE_PATH", tmp_path / "state.json")
+    monkeypatch.setattr(poller_module.settings_store, "SETTINGS_PATH", tmp_path / "settings.json")
+    poller = poller_module.Poller()
+    poller.snapshot["to_review"] = [done]
+    client = FakeClaimClient([build_comment("alice", 10)])
+    monkeypatch.setattr(poller, "get_client", lambda s: client)
+    assert asyncio.run(poller.claim_review("P", False))["status"] == "ok"

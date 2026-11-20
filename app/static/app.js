@@ -194,9 +194,13 @@ function describeMyReview(pr) {
   const review = (pr.reviews || []).find(r => r.author === me);
   const mine = (pr.threads || []).filter(t => t.by === me);
   const open = mine.filter(t => !t.resolved);
+  // Only replies since my latest review need me; older ones I've already seen and answered with that review.
+  const reviewedAt = Date.parse(review?.submitted_at || "") || 0;
+  const repliedSince = t => t.last_by === pr.author && (!t.last_at || Date.parse(t.last_at) > reviewedAt);
   const counts = {
     resolved: mine.length - open.length,
     replied: open.filter(t => t.last_by === pr.author).length,
+    newReplies: open.filter(repliedSince).length,
     // Code under the comment changed: often fixed without a reply or "resolve".
     changed: open.filter(t => t.last_by !== pr.author && t.outdated).length,
   };
@@ -204,9 +208,9 @@ function describeMyReview(pr) {
   const newCommits = Boolean(review?.commit && pr.head_sha && review.commit !== pr.head_sha);
   let stage = "waiting";
   if (pr.requested) stage = review ? "rereview" : "requested";
-  else if (counts.replied) stage = "replied";
+  else if (counts.newReplies) stage = "replied";
   else if (review?.state === "APPROVED") stage = "approved";
-  return { review, total: mine.length, counts, newCommits, stage, needsMe: pr.requested || counts.replied > 0 };
+  return { review, total: mine.length, counts, newCommits, stage, needsMe: pr.requested || counts.newReplies > 0 };
 }
 
 function checkWhoMatch(info, who) {
@@ -489,7 +493,9 @@ function renderMyReview(pr) {
   const parts = [`<span class="st st-${tone}"><i aria-hidden="true">${icon}</i>${label}${team ? " (team)" : ""}</span>`];
   if (info.total) {
     const c = info.counts;
-    const bits = [[c.resolved, "resolved", "ok"], [c.replied, "replied", "warn"], [c.changed, "code changed", "info"], [c.waiting, "no reply", "muted"]]
+    // Replies from before your latest review are old news: shown, but not highlighted.
+    const replied = c.newReplies ? `replied (${c.newReplies} since your review)` : "replied";
+    const bits = [[c.resolved, "resolved", "ok"], [c.replied, replied, c.newReplies ? "warn" : "muted"], [c.changed, "code changed", "info"], [c.waiting, "no reply", "muted"]]
       .filter(([n]) => n).map(([n, word, t]) => `<span class="st-${t}">${n} ${word}</span>`);
     const tip = "Conversations you started. “Code changed” means the lines you commented on were edited, often a fix that wasn't marked resolved.";
     parts.push(`<span title="${tip}">your ${info.total} comment${info.total > 1 ? "s" : ""}: ${bits.join(", ")}</span>`);

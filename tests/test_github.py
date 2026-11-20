@@ -118,10 +118,10 @@ def test_count_unresolved_threads_by_author():
 def test_threads_record_who_started_and_who_spoke_last():
     nodes = [
         {"isResolved": False, "isOutdated": False, "comments": {"totalCount": 2, "nodes": [{"author": {"login": "me"}}]},
-         "latest": {"nodes": [{"author": {"login": "alice"}}]}},
+         "latest": {"nodes": [{"author": {"login": "alice"}, "createdAt": "2026-01-02T00:00:00Z"}]}},
         {"isResolved": True, "isOutdated": True, "comments": {"totalCount": 1, "nodes": [{"author": None}]}, "latest": {"nodes": []}},
     ]
     assert parse_threads(nodes) == [
-        {"by": "me", "last_by": "alice", "resolved": False, "outdated": False, "comments": 2},
-        {"by": "ghost", "last_by": "ghost", "resolved": True, "outdated": True, "comments": 1},
+        {"by": "me", "last_by": "alice", "last_at": "2026-01-02T00:00:00Z", "resolved": False, "outdated": False, "comments": 2},
+        {"by": "ghost", "last_by": "ghost", "last_at": None, "resolved": True, "outdated": True, "comments": 1},
     ]
