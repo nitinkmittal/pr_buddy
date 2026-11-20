@@ -375,15 +375,15 @@ const CLAUDE_MARK = '<svg class="claude-mark" viewBox="0 0 100 100" aria-hidden=
 let resumableReviews = new Set();
 
 function renderReviewButton(pr) {
-  const url = escapeHtml(getSafeUrl(pr.url));
-  if (!dashboardBridge) {
-    return `<button type="button" class="claude-review" data-review-url="${url}" title="Copy the Claude command for this PR">${CLAUDE_MARK}<span>Review with Claude</span></button>`;
-  }
-  if (!resumableReviews.has(pr.url)) {
-    return `<button type="button" class="claude-review" data-review-url="${url}" title="Start a Claude review of this PR">${CLAUDE_MARK}<span>Review with Claude</span></button>`;
-  }
-  return `<span class="review-actions"><button type="button" class="claude-review" data-review-url="${url}" title="Resume your earlier Claude session for this PR and review it again">${CLAUDE_MARK}<span>Re-review with Claude</span></button>`
-    + `<button type="button" class="link review-fresh" data-review-url="${url}" data-review-fresh="1" title="Start a new Claude session instead of resuming the earlier one">New session</button></span>`;
+  const claimed = getActiveClaims(pr).others.length > 0;
+  const data = `data-review-url="${escapeHtml(getSafeUrl(pr.url))}" data-pr-id="${escapeHtml(pr.id)}" data-claimed="${claimed ? 1 : 0}"`;
+  const cls = `claude-review${claimed ? " claimed" : ""}`;
+  // A teammate is on it: still offered, but quieter and it asks first.
+  const button = (label, tip, extra = "") => `<button type="button" class="${cls}" ${data} ${extra} title="${tip}">${CLAUDE_MARK}<span>${claimed ? "Review anyway" : label}</span></button>`;
+  if (!dashboardBridge) return renderClaim(pr) + button("Review with Claude", "Copy the Claude command for this PR");
+  if (!resumableReviews.has(pr.url)) return renderClaim(pr) + button("Review with Claude", "Start a Claude review of this PR");
+  return `${renderClaim(pr)}<span class="review-actions">${button("Re-review with Claude", "Resume your earlier Claude session for this PR and review it again")}`
+    + `<button type="button" class="link review-fresh" ${data} data-review-fresh="1" title="Start a new Claude session instead of resuming the earlier one">New session</button></span>`;
 }
 
 async function refreshResumableReviews() {
@@ -930,10 +930,6 @@ function fillSettingsForm(s, eventTypes, sounds = []) {
   getField(form, "quiet_hours.enabled").checked = s.quiet_hours.enabled;
   getField(form, "quiet_hours.start").value = s.quiet_hours.start;
   getField(form, "quiet_hours.end").value = s.quiet_hours.end;
-  for (const [key, value] of Object.entries(s.claude_review)) {
-    const field = getField(form, `claude_review.${key}`);
-    if (field) field.value = value;
-  }
   findEl("#notify-options").innerHTML = eventTypes.map(t => {
     const [icon, label] = EVENT_LABELS[t] || ["", t];
     return `<label class="check"><input type="checkbox" name="notify.${t}" ${s.notify[t] ? "checked" : ""}> ${icon} ${label}</label>`;
@@ -961,8 +957,6 @@ function readSettingsForm() {
       end: getField(form, "quiet_hours.end").value || "08:00",
     },
     notify,
-    claude_review: Object.fromEntries([...form.querySelectorAll('[name^="claude_review."]')]
-      .map(el => [el.name.slice("claude_review.".length), el.value.trim()])),
   };
 }
 
@@ -994,6 +988,108 @@ async function saveSettings() {
 
 /* Claude review */
 
+function fillClaudeForm(review) {
+  const form = findEl("#claude-form");
+  for (const [key, value] of Object.entries(review)) {
+    const field = getField(form, key);
+    if (!field) continue;
+    if (field.type === "checkbox") field.checked = value;
+    else field.value = value;
+  }
+  findEl("#claude-status").textContent = "";
+  updateCommandPreview();
+}
+
+function readClaudeForm() {
+  const form = findEl("#claude-form");
+  return Object.fromEntries([...form.elements].filter(el => el.name).map(el => {
+    if (el.type === "checkbox") return [el.name, el.checked];
+    if (el.type === "number") return [el.name, Number(el.value)];
+    return [el.name, el.value.trim()];
+  }));
+}
+
+// What the button will run, so the options are easy to check before saving.
+function updateCommandPreview() {
+  const r = readClaudeForm();
+  const parts = ["claude"];
+  if (r.permission_mode) parts.push(`--permission-mode ${r.permission_mode}`);
+  if (r.model) parts.push(`--model ${r.model}`);
+  if (r.effort) parts.push(`--effort ${r.effort}`);
+  if (r.extra_args) parts.push(r.extra_args.replace(/\s+/g, " "));
+  parts.push(`"/${r.skill.replace(/^\//, "") || "SKILL"} <PR link>"`);
+  findEl("#claude-command").textContent = parts.join(" ");
+}
+
+async function openClaudeSettings() {
+  await loadSettings();
+  fillClaudeForm(settings.claude_review);
+  findEl("#claude-dialog").showModal();
+}
+
+async function saveClaudeSettings() {
+  const status = findEl("#claude-status");
+  status.textContent = "Saving…";
+  const resp = await fetch("/api/settings", { method: "PUT", headers: CHANGE_HEADERS, body: JSON.stringify({ claude_review: readClaudeForm() }) });
+  if (!resp.ok) {
+    const detail = await resp.json().catch(() => ({}));
+    status.textContent = detail.error || `Couldn't save (HTTP ${resp.status})`;
+    return false;
+  }
+  settings = (await resp.json()).settings;
+  renderWorkspace();
+  return true;
+}
+
+// Teammates' "started reviewing" comments that are recent enough to skip the PR for; mine are listed apart.
+function getActiveClaims(pr) {
+  const minutes = settings?.claude_review?.claim_minutes ?? 30;
+  const viewer = state?.viewer?.login;
+  const recent = (pr.review_claims || []).filter(c => Date.now() - Date.parse(c.at) < minutes * 60000);
+  return { others: recent.filter(c => c.login !== viewer), mine: recent.some(c => c.login === viewer) };
+}
+
+function describeClaims(claims) {
+  return claims.map(c => `${c.login} (${formatRelativeTime(c.at)})`).join(", ");
+}
+
+function renderClaim(pr) {
+  const { others, mine } = getActiveClaims(pr);
+  if (others.length) {
+    const names = others.map(c => c.login).join(", ");
+    return `<span class="claim-tag" title="Started reviewing: ${escapeHtml(describeClaims(others))}">👀 ${escapeHtml(names)} reviewing</span>`;
+  }
+  return mine ? `<span class="claim-tag mine" title="You posted a “started reviewing” comment">👀 you're reviewing</span>` : "";
+}
+
+// Asks GitHub (fresh) whether a teammate just started; posts our comment unless they did. False = don't review.
+async function claimReview(button) {
+  const id = button.dataset.prId;
+  let force = button.dataset.claimed === "1";
+  if (force) {
+    const pr = findPr(id);
+    const others = pr ? getActiveClaims(pr).others : [];
+    if (others.length && !confirm(`${describeClaims(others)} already started reviewing this PR.\n\nReview it anyway?`)) return false;
+  }
+  for (;;) {
+    const resp = await fetch("/api/prs/claim", { method: "POST", headers: CHANGE_HEADERS, body: JSON.stringify({ id, force }) })
+      .catch(() => null);
+    const body = await resp?.json().catch(() => ({}));
+    if (resp?.ok) return true;
+    if (resp?.status === 409 && !force) {
+      if (!confirm(`${describeClaims(body.claims || [])} just started reviewing this PR.\n\nReview it anyway?`)) return false;
+      force = true;
+      continue;
+    }
+    const reason = body?.error || "PR Buddy's server didn't answer.";
+    return confirm(`Couldn't post the “started reviewing” comment, so teammates won't know you're on it.\n\n${reason}\n\nReview anyway?`);
+  }
+}
+
+function findPr(id) {
+  return ["to_review", "reviewed", "mine"].flatMap(key => state?.[key] || []).find(pr => pr.id === id);
+}
+
 function getReviewSkill() {
   return settings?.claude_review?.skill || "code-review";
 }
@@ -1017,6 +1113,11 @@ function describeReviewStart(result) {
 async function startClaudeReview(button) {
   const url = button.dataset.reviewUrl;
   button.disabled = true;
+  if (!settings?.claude_review) await loadSettings().catch(() => {});
+  if (!(await claimReview(button))) {
+    flashButton(button, "Skipped", "Not reviewing: a teammate is on it");
+    return;
+  }
   if (dashboardBridge?.startClaudeReview) {
     const fresh = button.dataset.reviewFresh === "1";
     const result = await dashboardBridge.startClaudeReview(url, fresh).catch(() => ({ ok: false, error: "The desk app didn't answer." }));
@@ -1026,7 +1127,6 @@ async function startClaudeReview(button) {
     setTimeout(refreshResumableReviews, 4500);
     return;
   }
-  if (!settings?.claude_review) await loadSettings().catch(() => {});
   const command = `claude "/${getReviewSkill()} ${url}"`;
   try {
     await navigator.clipboard.writeText(command);
@@ -1132,6 +1232,13 @@ function bindUi() {
     await loadSettings();
     if (state) renderQuota(state);
     findEl("#settings-dialog").showModal();
+  });
+  findEl("#btn-claude").addEventListener("click", openClaudeSettings);
+  findEl("#claude-form").addEventListener("input", updateCommandPreview);
+  findEl("#claude-form").addEventListener("submit", async e => {
+    if (e.submitter?.value !== "save") return;
+    e.preventDefault();
+    if (await saveClaudeSettings()) findEl("#claude-dialog").close();
   });
   findEl("#settings-form").addEventListener("submit", async e => {
     if (e.submitter?.value !== "save") return;

@@ -129,7 +129,7 @@ These filters only change what you see. To stop alerts from a repo, use *Setting
 ## Review with Claude
 
 Rows in *To review* and *Reviewed* have a **Review with Claude** button. It starts an interactive Claude session
-that runs `/gp-nitin-review-pr <PR link>` right away, in a terminal panel docked at the bottom of the dashboard.
+that runs your review skill (Claude Code's built-in `/code-review` by default) on the PR right away, in a terminal panel docked at the bottom of the dashboard.
 You answer the skill's prompts (approve or skip each finding) right there.
 
 - Each review gets its own tab; clicking the button again for the same PR brings its tab forward.
@@ -146,9 +146,29 @@ PR Buddy looks for any folder directly under `~/Projects` whose `origin` is the 
 count). If there's none, the review tab first runs `gh repo clone` into `~/Projects/<repo>` (or `~/Projects/<owner>-<repo>`
 if that name is taken), then starts Claude there. In a plain browser tab the button copies the command instead.
 
-*Settings → Review with Claude* sets the skill, projects folder, where reviews open (the panel, or a separate terminal
-app such as Terminal or iTerm), and Claude's defaults: permission mode, model, effort and extra arguments.
-`bypassPermissions` and `--dangerously-skip-permissions` aren't allowed, because the PR being reviewed is untrusted input.
+The **Claude** button in the header opens the Claude review settings. They are per person, so each teammate can use
+their own skill:
+
+- **Review command:** skill, model, permission mode, effort and extra arguments, with a preview of the exact command.
+  The PR is someone else's code, so Claude must not be allowed to run more without asking. `bypassPermissions` isn't
+  offered, and extra arguments are limited to `--add-dir`, `--fallback-model`, `--agent`, `--verbose` and `--debug`.
+- **Where it runs:** projects folder (not a hidden folder or `~/Library`), panel or terminal app.
+- **Reviewing with your team:** see below.
+
+### Reviewing with your team
+
+So two people don't review the same PR at once, starting a review first posts a comment on the PR:
+*"👀 **you** started reviewing this PR with Claude."* It carries a hidden `pr-buddy:review-started` tag.
+
+- **Your teammates see it.** Their PR Buddy shows *👀 you reviewing* on that PR, and its button changes to
+  **Review anyway**, which asks before going ahead.
+- **It expires.** A comment only counts for the skip time, 30 minutes by default.
+- **It's checked fresh.** PR Buddy asks GitHub again right before posting, so two people clicking at the same moment
+  still see each other.
+- **Re-reviews don't repeat it.** No second comment is posted while your own is still recent.
+- **You can turn it off.** Untick *Post a "started reviewing" comment*. Teammates' comments are still respected.
+- **Token scope.** Posting needs a token that can comment on PRs: classic `repo` scope, or fine-grained
+  *Pull requests: read & write*.
 
 ## Themes
 
@@ -169,7 +189,7 @@ Click **⚙ Settings** in the UI. Changes apply immediately and are saved to `da
 | Desktop notifications / sound | on, Tink | Pick any macOS system sound (Basso, Glass, Submarine…) or PR Buddy's chirp, and use **▶ Preview** to hear it. Alert settings apply to the desk bot immediately. |
 | Quiet hours | off | Uses your Mac's local time; the bot still updates, it just stays silent |
 | Notify me when… | all except "cleared" and "checks passed" | One toggle per event type |
-| Review with Claude | `gp-nitin-review-pr`, `~/Projects`, panel, auto mode | Skill, where your clones live, panel or terminal app, and Claude's permission mode / model / effort / extra arguments |
+| Claude reviews (**Claude** button) | `code-review`, `~/Projects`, panel, auto mode, announce on, 30 min | See [Review with Claude](#review-with-claude) |
 | GitHub GraphQL endpoint | `https://api.github.com/graphql` | GitHub Enterprise: `https://HOST/api/graphql` |
 
 Port: set `PR_BUDDY_PORT` in `.env` (default `8787`). The server listens on `127.0.0.1` only.
