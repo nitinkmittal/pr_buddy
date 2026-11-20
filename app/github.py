@@ -135,12 +135,9 @@ def parse_review_claims(comment_nodes: list[dict]) -> list[dict]:
     return sorted(({"login": login, "at": at} for login, at in latest.items()), key=lambda c: c["at"], reverse=True)
 
 
-def build_claim_comment(login: str, minutes: int) -> str:
-    return (
-        f"👀 **{login}** started reviewing this PR with Claude.\n\n"
-        f"<sub>Posted by PR Buddy. Other PR Buddy users skip this PR for {minutes} minutes unless they choose to review anyway.</sub>\n"
-        f"{CLAIM_MARKER}"
-    )
+def build_claim_comment(login: str) -> str:
+    # The marker is an HTML comment: invisible on GitHub, but how other PR Buddy users spot the claim.
+    return f"👀 {login} started reviewing this PR with Claude\n{CLAIM_MARKER}"
 
 
 def parse_threads(thread_nodes: list[dict]) -> list[dict]:

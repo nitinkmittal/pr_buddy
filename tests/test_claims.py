@@ -18,8 +18,8 @@ def test_claims_keep_the_latest_marker_per_person():
 
 
 def test_claim_comment_carries_the_marker():
-    body = build_claim_comment("me", 30)
-    assert "**me** started reviewing" in body and "30 minutes" in body and body.endswith(CLAIM_MARKER)
+    body = build_claim_comment("me")
+    assert body == f"👀 me started reviewing this PR with Claude\n{CLAIM_MARKER}"
     assert parse_review_claims([{"author": {"login": "me"}, "createdAt": "2026-01-01T00:00:00Z", "body": body}])
 
 

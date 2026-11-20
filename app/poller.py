@@ -136,7 +136,7 @@ class Poller:
             return {"status": "claimed", "claims": others}
         posted = False
         if review["announce"] and not any(c["login"] == viewer for c in recent):
-            at = await client.post_comment(pr_id, build_claim_comment(viewer, review["claim_minutes"]))
+            at = await client.post_comment(pr_id, build_claim_comment(viewer))
             claims = [{"login": viewer, "at": at}] + [c for c in claims if c["login"] != viewer]
             posted = True
         for key in ("to_review", "reviewed", "mine"):
