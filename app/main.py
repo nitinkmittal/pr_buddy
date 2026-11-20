@@ -4,11 +4,13 @@ import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import settings as settings_store
+from .github import GitHubError
 from .poller import Poller
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -130,6 +132,25 @@ async def update_settings(request: Request):
 async def trigger_refresh():
     poller.request_refresh()
     return {"ok": True}
+
+
+@app.post("/api/prs/claim")
+async def claim_review(request: Request):
+    """Called before a review starts; 409 means someone else started reviewing it recently."""
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    pr_id = body.get("id") if isinstance(body, dict) else None
+    # Only PRs on the dashboard, so this can't comment anywhere else.
+    if not isinstance(pr_id, str) or not poller.find_pr(pr_id):
+        return JSONResponse({"error": "That PR isn't on your dashboard."}, status_code=404)
+    try:
+        result = await poller.claim_review(pr_id, force=body.get("force") is True)
+    except (GitHubError, httpx.HTTPError, KeyError, TypeError) as exc:
+        logging.getLogger("pr-buddy").warning("claim failed: %s", exc)
+        return JSONResponse({"error": f"GitHub said: {exc or exc.__class__.__name__}"}, status_code=502)
+    return JSONResponse(result, status_code=409 if result["status"] == "claimed" else 200)
 
 
 @app.post("/api/events/clear")

@@ -21,6 +21,7 @@ PR_FIELDS = """
   }
   latestReviews(first: 20) { nodes { author { login avatarUrl } state submittedAt } }
   reviewThreads(first: 100) { nodes { isResolved comments(first: 1) { nodes { author { login } } } } }
+  comments(last: 20) { nodes { author { login } createdAt body } }
 """
 
 # Search returns IDs only: heavy fields make GitHub search silently drop results.
@@ -47,6 +48,23 @@ RETRY_DELAY_SECONDS = 2
 PR_STATE_QUERY = """
 query($ids: [ID!]!) {
   nodes(ids: $ids) { ... on PullRequest { id state merged } }
+}
+"""
+
+
+# Hidden tag in the "started reviewing" comment; other PR Buddy users look for it.
+CLAIM_MARKER = "<!-- pr-buddy:review-started -->"
+
+CLAIMS_QUERY = """
+query($id: ID!) {
+  viewer { login }
+  node(id: $id) { ... on PullRequest { comments(last: 50) { nodes { author { login } createdAt body } } } }
+}
+"""
+
+ADD_COMMENT_MUTATION = """
+mutation($id: ID!, $body: String!) {
+  addComment(input: {subjectId: $id, body: $body}) { commentEdge { node { createdAt } } }
 }
 """
 
@@ -101,6 +119,24 @@ def count_unresolved_threads(thread_nodes: list[dict]) -> dict[str, int]:
         login = (first.get("author") or {}).get("login", "ghost")
         counts[login] = counts.get(login, 0) + 1
     return counts
+
+
+def parse_review_claims(comment_nodes: list[dict]) -> list[dict]:
+    """Latest "started reviewing" comment per person, newest first."""
+    latest: dict[str, str] = {}
+    for comment in comment_nodes:
+        login = (comment.get("author") or {}).get("login")
+        if login and CLAIM_MARKER in (comment.get("body") or "") and comment.get("createdAt", "") > latest.get(login, ""):
+            latest[login] = comment["createdAt"]
+    return sorted(({"login": login, "at": at} for login, at in latest.items()), key=lambda c: c["at"], reverse=True)
+
+
+def build_claim_comment(login: str, minutes: int) -> str:
+    return (
+        f"👀 **{login}** started reviewing this PR with Claude.\n\n"
+        f"<sub>Posted by PR Buddy. Other PR Buddy users skip this PR for {minutes} minutes unless they choose to review anyway.</sub>\n"
+        f"{CLAIM_MARKER}"
+    )
 
 
 def build_reviewers(review_nodes: list[dict], request_nodes: list[dict]) -> list[dict]:
@@ -160,6 +196,7 @@ def parse_pull_request(node: dict) -> dict:
         "reviewers": build_reviewers(review_nodes, request_nodes),
         "unresolved_threads": count_unresolved_threads((node.get("reviewThreads") or {}).get("nodes") or []),
         "pending_reviewers": reviewers,
+        "review_claims": parse_review_claims((node.get("comments") or {}).get("nodes") or []),
         "reviews": reviews,
     }
 
@@ -260,6 +297,17 @@ class GitHubClient:
             return {}
         data = await self.run_query(PR_STATE_QUERY, {"ids": ids})
         return {n["id"]: ("MERGED" if n.get("merged") else n.get("state", "CLOSED")) for n in data["nodes"] if n}
+
+    async def fetch_claims(self, pr_id: str) -> tuple[str, list[dict]]:
+        """Fresh (viewer login, claims) for one PR, so two people clicking at once see each other."""
+        data = await self.run_query(CLAIMS_QUERY, {"id": pr_id})
+        comments = ((data.get("node") or {}).get("comments") or {}).get("nodes") or []
+        return data["viewer"]["login"], parse_review_claims(comments)
+
+    async def post_comment(self, pr_id: str, body: str) -> str:
+        # Not retried: a retry after a timeout could post the comment twice.
+        data = await self.run_query_once(ADD_COMMENT_MUTATION, {"id": pr_id, "body": body})
+        return data["addComment"]["commentEdge"]["node"]["createdAt"]
 
     async def close(self):
         await self.http.aclose()

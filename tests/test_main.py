@@ -61,6 +61,9 @@ def test_same_origin_change_is_allowed(client):
     {"claude_review": {"extra_args": "--mcp-config /tmp/x.json"}},
     {"claude_review": {"extra_args": "--add-dir --settings"}},
     {"claude_review": {"repos_dir": "~/.claude/skills"}},
+    {"claude_review": {"announce": "yes"}},
+    {"claude_review": {"claim_minutes": 0}},
+    {"claude_review": {"claim_minutes": 30.5}},
     {"claude_review": {"repos_dir": "~/Library/Mobile Documents"}},
     ["not", "an", "object"],
 ])
@@ -85,7 +88,8 @@ def test_claude_review_settings_are_trimmed_and_saved(client):
     assert client.put("/api/settings", json={"claude_review": update}).status_code == 200
     assert client.get("/api/settings").json()["settings"]["claude_review"] == {
         "skill": "my-review", "repos_dir": "~/code", "open_in": "terminal", "terminal_app": "iTerm",
-        "permission_mode": "plan", "model": "opus", "effort": "high", "extra_args": "--add-dir ~/notes"}
+        "permission_mode": "plan", "model": "opus", "effort": "high", "extra_args": "--add-dir ~/notes",
+        "announce": True, "claim_minutes": 30}
 
 
 def test_malformed_json_is_rejected(client):
@@ -110,3 +114,8 @@ def test_sound_choice_is_validated_and_shared_live(client):
     client.put("/api/settings", json={"sound_name": "../../etc/passwd"})
     assert client.get("/api/settings").json()["settings"]["sound_name"] == "Tink"
     assert "chirp" in client.get("/api/settings").json()["sounds"]
+
+
+def test_claim_only_works_for_prs_on_the_dashboard(client):
+    assert client.post("/api/prs/claim", json={"id": "unknown"}).status_code == 404
+    assert client.post("/api/prs/claim", content="nope").status_code == 404

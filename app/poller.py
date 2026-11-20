@@ -2,12 +2,12 @@ import asyncio
 import json
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import httpx
 
 from . import settings as settings_store
-from .github import GitHubClient, GitHubError, PartialResultsError
+from .github import GitHubClient, GitHubError, PartialResultsError, build_claim_comment
 from .tracker import (
     build_closed_events,
     build_mine_events,
@@ -48,6 +48,8 @@ class Poller:
         self.has_baseline = False
         self.polling = False
         self.partial_count = 0
+        self.client: GitHubClient | None = None
+        self.client_key = None
         self.heartbeat = datetime.now(timezone.utc)
         self.load_state()
 
@@ -108,6 +110,42 @@ class Poller:
         limit = settings_store.load_settings()["poll_interval_seconds"] + 180
         return (datetime.now(timezone.utc) - self.heartbeat).total_seconds() < limit
 
+    def get_client(self, settings: dict) -> GitHubClient:
+        token = get_token()
+        if not token:
+            raise GitHubError("GH_TOKEN is not set.")
+        key = (token, settings["github_graphql_url"])
+        if self.client_key != key:
+            # The old client may still be mid-request elsewhere; it's dropped, not closed.
+            self.client, self.client_key = GitHubClient(token, settings["github_graphql_url"]), key
+        return self.client
+
+    def find_pr(self, pr_id: str) -> dict | None:
+        return next((pr for key in ("to_review", "reviewed", "mine") for pr in self.snapshot.get(key, []) if pr["id"] == pr_id), None)
+
+    async def claim_review(self, pr_id: str, force: bool) -> dict:
+        """Before a review: stop if someone else started one recently (unless forced), else post our marker."""
+        settings = settings_store.load_settings()
+        review = settings["claude_review"]
+        client = self.get_client(settings)
+        viewer, claims = await client.fetch_claims(pr_id)
+        since = datetime.now(timezone.utc) - timedelta(minutes=review["claim_minutes"])
+        recent = [c for c in claims if datetime.fromisoformat(c["at"]) >= since]
+        others = [c for c in recent if c["login"] != viewer]
+        if others and not force:
+            return {"status": "claimed", "claims": others}
+        posted = False
+        if review["announce"] and not any(c["login"] == viewer for c in recent):
+            at = await client.post_comment(pr_id, build_claim_comment(viewer, review["claim_minutes"]))
+            claims = [{"login": viewer, "at": at}] + [c for c in claims if c["login"] != viewer]
+            posted = True
+        for key in ("to_review", "reviewed", "mine"):
+            for pr in self.snapshot.get(key, []):
+                if pr["id"] == pr_id:
+                    pr["review_claims"] = claims
+        self.broadcast({"type": "state", "state": self.build_public_state()})
+        return {"status": "ok", "posted": posted}
+
     def request_refresh(self):
         self.wake.set()
 
@@ -142,7 +180,6 @@ class Poller:
         return new_events
 
     async def run_forever(self):
-        client, client_key = None, None
         while True:
             self.wake.clear()
             settings = settings_store.load_settings()
@@ -150,11 +187,7 @@ class Poller:
             if not token:
                 self.error = "GH_TOKEN is not set. Start with ./start.sh (uses your gh login) or add GH_TOKEN to .env."
             else:
-                key = (token, settings["github_graphql_url"])
-                if client_key != key:
-                    if client:
-                        await client.close()
-                    client, client_key = GitHubClient(token, settings["github_graphql_url"]), key
+                client = self.get_client(settings)
                 self.polling = True
                 self.broadcast({"type": "state", "state": self.build_public_state()})
                 try:

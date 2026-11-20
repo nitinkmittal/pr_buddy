@@ -50,9 +50,13 @@ DEFAULT_SETTINGS = {
     "claude_review": {
         "skill": "code-review", "repos_dir": "~/Projects", "open_in": "panel", "terminal_app": "Terminal",
         "permission_mode": "auto", "model": "", "effort": "", "extra_args": "",
+        # Post a "started reviewing" comment, and treat others' comments as taken for this many minutes.
+        "announce": True, "claim_minutes": 30,
     },
 }
 
+MIN_CLAIM_MINUTES = 1
+MAX_CLAIM_MINUTES = 1440
 MIN_POLL_SECONDS = 20
 MAX_POLL_SECONDS = 3600
 BOOL_KEYS = ("include_team_requests", "include_drafts", "desktop_notifications", "sound")
@@ -156,6 +160,11 @@ def validate_claude_review(review: dict) -> dict:
     if not isinstance(cleaned["model"], str) or not MODEL_PATTERN.match(cleaned["model"]):
         raise SettingsError("Model must be a model name or alias like opus, or empty for Claude's default.")
     cleaned["extra_args"] = validate_extra_args(cleaned["extra_args"])
+    if not isinstance(cleaned["announce"], bool):
+        raise SettingsError("Posting a \"started reviewing\" comment must be on or off.")
+    minutes = cleaned["claim_minutes"]
+    if isinstance(minutes, bool) or not isinstance(minutes, int) or not MIN_CLAIM_MINUTES <= minutes <= MAX_CLAIM_MINUTES:
+        raise SettingsError(f"Skip time must be {MIN_CLAIM_MINUTES} to {MAX_CLAIM_MINUTES} minutes.")
     return cleaned
 
 
