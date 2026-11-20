@@ -36,12 +36,15 @@ body.collapsed .body, body.collapsed .confirm { display: none; }
 .term[hidden] { display: none; }
 
 /* The terminal list on the right, shown once there's more than one (as in VS Code). */
-.list { width: 200px; flex: none; border-left: 1px solid var(--border); overflow-y: auto; padding: 2px 0; scrollbar-width: thin; }
-body.single .list { display: none; }
+.list { width: var(--list-w, 220px); flex: none; border-left: 1px solid var(--border); overflow-y: auto; padding: 2px 0; scrollbar-width: thin; }
+body.single .list, body.single .list-sash { display: none; }
+.list-sash { width: 4px; margin-right: -4px; flex: none; cursor: ew-resize; z-index: 4; position: relative; }
+.list-sash:hover, .list-sash.dragging { background: var(--accent); }
 .tab { display: flex; align-items: center; gap: 6px; width: 100%; height: 22px; padding: 0 6px 0 10px; text-align: left; color: var(--fg); white-space: nowrap; }
 .tab:hover { background: var(--hover); }
 .tab[aria-selected="true"] { background: var(--selected); color: #fff; outline: 1px solid var(--accent); outline-offset: -1px; }
-.tab .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Long names lose their start, not the PR number at the end. */
+.tab .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
 .tab .kind { width: 14px; height: 14px; color: var(--muted); }
 .tab .dot { width: 6px; height: 6px; border-radius: 50%; background: #3fb26f; flex: none; animation: pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .35; } }

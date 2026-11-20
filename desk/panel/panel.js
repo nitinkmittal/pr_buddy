@@ -126,7 +126,8 @@ function createSession({ id, title, tip, running, kind = "review" }) {
   tab.setAttribute("role", "tab");
   tab.innerHTML = `${ICONS[kind] || ICONS.terminal}<span class="name"></span><span class="dot"></span>`
     + `<span class="x" role="button" title="${kind === "terminal" ? "Kill terminal" : "Stop this review"}">${CLOSE_ICON}</span>`;
-  tab.querySelector(".name").textContent = title;
+  // Marks keep "#370" in place despite the right-to-left trick that moves the ellipsis to the start.
+  tab.querySelector(".name").textContent = `\u200E${title}\u200E`;
   tab.addEventListener("click", e => {
     if (e.target.closest(".x")) return closeSession(id);
     selectSession(id);
@@ -202,6 +203,44 @@ function bindSash() {
   sash.addEventListener("dblclick", () => bridge.expand());
 }
 
+// The list's left edge resizes it; the width is remembered for next time.
+const LIST_WIDTH_KEY = "pr-buddy-panel-list-width";
+const DEFAULT_LIST_WIDTH = 220;
+
+function applyListWidth(width) {
+  const clamped = Math.round(Math.min(Math.max(width, 120), window.innerWidth * 0.7));
+  document.body.style.setProperty("--list-w", `${clamped}px`);
+  if (activeId !== null) fitTerminal(activeId);
+  return clamped;
+}
+
+function bindListSash() {
+  const sash = document.getElementById("list-sash");
+  const list = document.getElementById("tabs");
+  try { applyListWidth(Number(localStorage.getItem(LIST_WIDTH_KEY)) || DEFAULT_LIST_WIDTH); } catch { /* defaults */ }
+  let start = null;
+  sash.addEventListener("pointerdown", e => {
+    sash.setPointerCapture(e.pointerId);
+    sash.classList.add("dragging");
+    start = { x: e.clientX, width: list.getBoundingClientRect().width };
+  });
+  sash.addEventListener("pointermove", e => {
+    if (start) applyListWidth(start.width + start.x - e.clientX);
+  });
+  const stop = () => {
+    if (!start) return;
+    start = null;
+    sash.classList.remove("dragging");
+    try { localStorage.setItem(LIST_WIDTH_KEY, String(list.getBoundingClientRect().width)); } catch { /* not remembered */ }
+  };
+  sash.addEventListener("pointerup", stop);
+  sash.addEventListener("lostpointercapture", stop);
+  sash.addEventListener("dblclick", () => {
+    applyListWidth(DEFAULT_LIST_WIDTH);
+    try { localStorage.removeItem(LIST_WIDTH_KEY); } catch { /* nothing saved */ }
+  });
+}
+
 const toggleShown = () => (mode === "open" ? bridge.hide() : bridge.open());
 document.getElementById("btn-hide").addEventListener("click", toggleShown);
 document.getElementById("title").addEventListener("click", toggleShown);
@@ -214,5 +253,6 @@ document.addEventListener("keydown", e => {
   if (e.key === "Escape" && pendingClose !== null) answerClose(false);
 });
 bindSash();
+bindListSash();
 new ResizeObserver(() => { if (activeId) fitTerminal(activeId); }).observe(termsEl);
 bridge.ready();

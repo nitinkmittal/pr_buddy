@@ -156,10 +156,10 @@ function createReviewPanel({ onChange, onOpenLink, onNewTerminal }) {
       session.buffer = (session.buffer + data).slice(-MAX_BUFFER_CHARS);
       sendToView("panel:data", id, data);
     });
-    proc.onExit(({ exitCode }) => {
+    // Like VS Code: when the shell exits (e.g. you type exit), its tab closes.
+    proc.onExit(() => {
       session.running = false;
-      sendToView("panel:exit", id, exitCode);
-      onChange(getStatus());
+      closeSession(id);
     });
     show();
     sendToView("panel:session", describeSession(id, session));

@@ -361,6 +361,18 @@ async function runClaudeReview(url, { fresh = false, run = true } = {}) {
   return { ok: true, mode: "panel", existing, ...details };
 }
 
+// A plain shell in the projects folder, as a tab in the panel (VS Code's ⌃⇧`).
+async function openTerminal() {
+  if (!dashboard) openDashboard();
+  const { reposDir } = await getReviewSettings();
+  const cwd = fs.existsSync(reposDir) ? reposDir : os.homedir();
+  terminalCount += 1;
+  reviewPanel.startSession({
+    key: `terminal:${terminalCount}`, title: terminalCount > 1 ? `Terminal ${terminalCount}` : "Terminal", kind: "terminal",
+    tip: `Your shell in ${cwd}`, file: resolveLoginShell(), args: ["-il"], cwd, env: buildPtyEnv(process.env),
+  });
+}
+
 // ⌘W closes a GitHub tab; on the dashboard tab it closes the window.
 function closeTabOrWindow() {
   const win = BrowserWindow.getFocusedWindow();

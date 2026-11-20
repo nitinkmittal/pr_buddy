@@ -186,7 +186,10 @@ You answer the skill's prompts (approve or skip each finding) right there.
   - **⌘←**, **⌘→** and **⌘⌫** go to the line start, go to the line end, and delete the line.
   - **⌥←** and **⌥→** move by word.
 - Closing the dashboard while reviews run only hides it, so nothing is lost. Quitting PR Buddy ends them.
-- When Claude finishes, the tab keeps a shell open in the same folder (e.g. for `claude -c`).
+- When Claude finishes, the tab keeps a shell open in the same folder (e.g. for `claude -c`). Typing `exit` there (or in
+  any terminal) closes the tab, as in VS Code.
+- **Resizing:** drag the panel's top edge for its height, and the list's left edge for its width (double-click either
+  to reset). Long names in the list shorten from the left, so the PR number stays visible.
 - **Re-review in the same session.** Each review starts with its own Claude session ID, which PR Buddy remembers per PR.
   Once a PR has one, **Re-review** resumes that session (`claude --resume <id>`), in
   the same folder, then runs the skill again, so Claude still has the earlier findings and discussion. **New review**
