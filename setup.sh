@@ -34,8 +34,17 @@ check_prerequisites() {
   echo "  Docker Desktop and Node.js found."
 }
 
+# The header goes through stdin so the token never shows up in `ps`.
 check_token() {
-  curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $1" https://api.github.com/user
+  printf 'Authorization: Bearer %s\n' "$1" | curl -s -o /dev/null -w "%{http_code}" -H @- https://api.github.com/user
+}
+
+# The repo path ends up in an AppleScript string (via sed) and in plist XML; escape it for each.
+build_applescript_path() {
+  printf '%s' "$REPO" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | sed 's/[\\&|]/\\&/g'
+}
+build_xml_path() {
+  printf '%s' "$REPO" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'
 }
 
 configure_token() {
@@ -77,7 +86,7 @@ install_desk() {
 create_launcher_app() {
   say_step "4/5 Adding PR Buddy to your Applications"
   mkdir -p "$HOME/Applications" tmp
-  sed "s|__REPO__|${REPO}|" desk/launcher.applescript > tmp/launcher.applescript
+  sed "s|__REPO__|$(build_applescript_path)|" desk/launcher.applescript > tmp/launcher.applescript
   rm -rf "$APP_PATH"
   osacompile -o "$APP_PATH" tmp/launcher.applescript 2>/dev/null
   cp desk/icon.icns "$APP_PATH/Contents/Resources/applet.icns"
@@ -94,6 +103,8 @@ configure_login_item() {
   [ -n "$answer" ] || read -rp "  Start PR Buddy automatically when you log in? [y/N] " answer
   launchctl bootout "gui/$(id -u)/${AGENT_LABEL}" >/dev/null 2>&1 || true
   if [[ "$answer" =~ ^[Yy] ]]; then
+    local repo_xml
+    repo_xml="$(build_xml_path)"
     mkdir -p "$(dirname "$AGENT_PATH")"
     cat > "$AGENT_PATH" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -101,12 +112,12 @@ configure_login_item() {
 <plist version="1.0">
 <dict>
   <key>Label</key><string>${AGENT_LABEL}</string>
-  <key>ProgramArguments</key><array><string>${REPO}/start.sh</string><string>--no-open</string></array>
+  <key>ProgramArguments</key><array><string>${repo_xml}/start.sh</string><string>--no-open</string></array>
   <key>RunAtLoad</key><true/>
   <!-- start.sh exits after launching the bot; keep the bot running. -->
   <key>AbandonProcessGroup</key><true/>
-  <key>StandardOutPath</key><string>${REPO}/tmp/login.log</string>
-  <key>StandardErrorPath</key><string>${REPO}/tmp/login.log</string>
+  <key>StandardOutPath</key><string>${repo_xml}/tmp/login.log</string>
+  <key>StandardErrorPath</key><string>${repo_xml}/tmp/login.log</string>
 </dict>
 </plist>
 PLIST

@@ -57,6 +57,7 @@ export_corporate_ca() {
 
 resolve_token() {
   [ -f .env ] || cp .env.example .env
+  chmod 600 .env
   set -a; source .env; set +a
   # Token precedence: shell env / .env, then the GitHub CLI login.
   if [ -z "${GH_TOKEN:-}" ] && command -v gh >/dev/null && gh auth status >/dev/null 2>&1; then
