@@ -12,7 +12,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(poller_module, "STATE_PATH", tmp_path / "state.json")
     monkeypatch.delenv("GH_TOKEN", raising=False)
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
-    with TestClient(main.app, base_url="http://localhost:8787") as c:
+    with TestClient(main.app, base_url="http://localhost:8787", headers={"X-PR-Buddy": "1"}) as c:
         yield c
 
 
@@ -25,8 +25,14 @@ def test_foreign_host_is_rejected(client, host):
     assert client.get("/api/state", headers={"Host": host}).status_code == 403
 
 
-def test_cross_site_change_is_rejected(client):
-    assert client.post("/api/refresh", headers={"Origin": "https://attacker.example"}).status_code == 403
+@pytest.mark.parametrize("headers", [
+    {"Origin": "https://attacker.example"},
+    {"Origin": "http://localhost:3000"},
+    {"Origin": "http://localhost:8787", "X-PR-Buddy": ""},
+    {"X-PR-Buddy": ""},
+])
+def test_foreign_or_unmarked_change_is_rejected(client, headers):
+    assert client.post("/api/refresh", headers=headers).status_code == 403
 
 
 def test_same_origin_change_is_allowed(client):
@@ -79,6 +85,7 @@ def test_claude_review_settings_are_trimmed_and_saved(client):
 
 def test_malformed_json_is_rejected(client):
     assert client.put("/api/settings", content="{not json", headers={"content-type": "application/json"}).status_code == 422
+    assert client.put("/api/settings", content='{"poll_interval_seconds": Infinity}', headers={"content-type": "application/json"}).status_code == 422
 
 
 def test_pages_send_security_headers(client):

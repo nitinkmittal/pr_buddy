@@ -289,7 +289,7 @@ async function startClaudeReview(url, { fresh = false } = {}) {
 }
 
 function checkNow() {
-  net.request({ method: "POST", url: `${SERVER}/api/refresh` }).on("error", () => {}).end();
+  net.request({ method: "POST", url: `${SERVER}/api/refresh`, headers: { "X-PR-Buddy": "1" } }).on("error", () => {}).end();
 }
 
 // Quitting from the menu or ⌘Q also stops the Docker server, so nothing keeps polling GitHub in the background.

@@ -1,6 +1,7 @@
 import copy
 import json
 import logging
+import math
 import os
 import re
 from pathlib import Path
@@ -102,7 +103,7 @@ def validate_graphql_url(url) -> str:
 
 def validate_settings(settings: dict) -> dict:
     interval = settings["poll_interval_seconds"]
-    if isinstance(interval, bool) or not isinstance(interval, (int, float)):
+    if isinstance(interval, bool) or not isinstance(interval, (int, float)) or not math.isfinite(interval):
         raise SettingsError("Check interval must be a number of seconds.")
     settings["poll_interval_seconds"] = min(MAX_POLL_SECONDS, max(MIN_POLL_SECONDS, int(interval)))
     for key in ("repo_include", "repo_exclude"):

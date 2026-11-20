@@ -48,6 +48,8 @@ const DEFAULT_FILTERS = {
   search: "", repos: [], authors: [], dateField: "updated_at", dateRange: "any",
   from: "", to: "", status: "all", hideBots: false, sort: "updated_desc",
 };
+// The server only accepts changes that carry this header.
+const CHANGE_HEADERS = { "Content-Type": "application/json", "X-PR-Buddy": "1" };
 
 let state = null;
 let settings = null;
@@ -883,7 +885,7 @@ function applySharedTheme(theme) {
 
 function selectTheme(theme) {
   applySharedTheme(theme);
-  fetch("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ theme }) });
+  fetch("/api/settings", { method: "PUT", headers: CHANGE_HEADERS, body: JSON.stringify({ theme }) });
 }
 
 function syncThemeFromServer(s) {
@@ -976,7 +978,7 @@ async function saveSettings() {
   status.textContent = "Saving…";
   const resp = await fetch("/api/settings", {
     method: "PUT",
-    headers: { "Content-Type": "application/json" },
+    headers: CHANGE_HEADERS,
     body: JSON.stringify(readSettingsForm()),
   });
   if (!resp.ok) {
@@ -1109,11 +1111,11 @@ function bindUi() {
   buddyEl.addEventListener("click", handleFloatingClick);
   bindDashboardBot();
   findEl("#btn-notify").addEventListener("click", requestNotifications);
-  findEl("#btn-refresh").addEventListener("click", () => fetch("/api/refresh", { method: "POST" }));
+  findEl("#btn-refresh").addEventListener("click", () => fetch("/api/refresh", { method: "POST", headers: CHANGE_HEADERS }));
   findEl("#btn-clear").addEventListener("click", () => {
     // It sits next to "Clear filters" and can't be undone, so ask first.
     const n = state?.events.length || 0;
-    if (confirm(`Delete all ${n} activity entries? This can't be undone.`)) fetch("/api/events/clear", { method: "POST" });
+    if (confirm(`Delete all ${n} activity entries? This can't be undone.`)) fetch("/api/events/clear", { method: "POST", headers: CHANGE_HEADERS });
   });
   findEl("#btn-theme").addEventListener("click", e => { e.stopPropagation(); toggleThemePicker(); });
   findEl("#theme-pop").addEventListener("click", e => {
