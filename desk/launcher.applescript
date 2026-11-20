@@ -1,10 +1,11 @@
 -- PR Buddy launcher (built by setup.sh): starts the server and desk bot without a terminal.
 -- __REPO__ is replaced with the repository path when the app is built.
+-- --keep-desk: opening it while PR Buddy runs just shows the dashboard, so running reviews aren't closed.
 on run
 	set repoPath to "__REPO__"
 	set logPath to repoPath & "/tmp/launch.log"
 	try
-		do shell script "mkdir -p " & quoted form of (repoPath & "/tmp") & " && " & quoted form of (repoPath & "/start.sh") & " > " & quoted form of logPath & " 2>&1"
+		do shell script "mkdir -p " & quoted form of (repoPath & "/tmp") & " && " & quoted form of (repoPath & "/start.sh") & " --keep-desk > " & quoted form of logPath & " 2>&1"
 	on error
 		-- start.sh prints a one-line, user-facing reason as its last line.
 		set reason to do shell script "tail -n 1 " & quoted form of logPath & " || true"

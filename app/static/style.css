@@ -193,7 +193,6 @@ select { cursor: pointer; }
 .claude-review, .with-mark { display: inline-flex; align-items: center; gap: 5px; }
 .claude-review { padding: 1px 9px 1px 6px; font-size: 11.5px; line-height: 18px; border-radius: 9px; color: color-mix(in srgb, #D97757 70%, var(--text)); background: color-mix(in srgb, #D97757 14%, transparent); border-color: transparent; font-weight: 600; }
 .claude-review:hover { border-color: #D97757; }
-.review-actions { display: inline-flex; align-items: center; gap: 6px; }
 .claude-review.claimed { color: var(--muted); background: transparent; border-color: var(--border); font-weight: 500; }
 .claude-review.claimed .claude-mark { filter: grayscale(1); opacity: .6; }
 .claim-tag { font-size: 11.5px; font-weight: 600; padding: 1px 8px; border-radius: 9px; color: color-mix(in srgb, #c98a00 75%, var(--text)); background: color-mix(in srgb, #e0a000 16%, transparent); }
@@ -201,8 +200,10 @@ select { cursor: pointer; }
 .command-preview code { word-break: break-all; }
 #claude-form > .hint { margin: -6px 0 0; }
 input.narrow { width: 5.5em; }
-button.review-fresh { font-size: 11.5px; color: var(--muted); }
-button.review-fresh:hover { color: var(--text); text-decoration: underline; }
+.claude-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 6px; }
+button.claude-action { font-size: 12px; color: var(--muted); }
+button.claude-action:hover { color: var(--text); text-decoration: underline; }
+.claude-note { font-size: 11.5px; color: var(--muted); }
 .claude-review:hover .claude-mark { transform: rotate(30deg); }
 #btn-reviews[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 .bot-tag { font-size: 10.5px; border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; margin-left: 4px; }

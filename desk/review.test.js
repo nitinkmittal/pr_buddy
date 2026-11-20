@@ -81,6 +81,14 @@ test("a re-review resumes the saved session and runs the skill again", () => {
     ["--resume", SESSION.sessionId, "--permission-mode", "auto", "/code-review https://github.com/o/r/pull/9"]);
 });
 
+test("opening Claude without running the review leaves out the skill prompt", () => {
+  const review = resolveReviewSettings({ extra_args: "--verbose" }, "/h");
+  assert.deepStrictEqual(buildClaudeArgs(PR, review, { ...SESSION, resume: true, run: false }),
+    ["--resume", SESSION.sessionId, "--permission-mode", "auto", "--verbose"]);
+  assert.deepStrictEqual(buildClaudeArgs(PR, review, { ...SESSION, run: false }),
+    ["-n", "Review o/r#9", "--session-id", SESSION.sessionId, "--permission-mode", "auto", "--verbose"]);
+});
+
 test("the shell passes Claude's arguments through untouched", () => {
   // The shell left open afterwards exits non-zero without a terminal, so only stdout matters.
   const { stdout } = spawnSync("/bin/sh", buildShellCommand("/bin/sh", ["a b", "$(id)", "it's"])[1].map(a => a.replace(/^-ilc$/, "-c")),

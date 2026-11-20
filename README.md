@@ -35,11 +35,11 @@ Behind a corporate proxy like Zscaler, the root certificate is picked up from yo
 
 | To… | Do this |
 | --- | --- |
-| **Open** | Spotlight or Launchpad → **PR Buddy**, or drag it to your Dock. It starts Docker Desktop if needed, then the bot and the dashboard. No terminal involved. |
+| **Open** | Spotlight or Launchpad → **PR Buddy**. It starts Docker Desktop if needed, then the bot and the dashboard. No terminal involved. Opening it again while it runs just brings the dashboard forward (running reviews stay open). |
 | **Use** | Click the bot (or one of its badges) for the dashboard. Minimize or close the dashboard, or click the bot in its sidebar, to get the floating bot back. Right-click the bot for options. |
 | **Quit** | Right-click the bot → **Quit PR Buddy**, or **⌘Q** in the dashboard. This stops everything, including the server. |
 | **Start at login** | `./setup.sh --login` (or `--no-login` to turn it off). At login only the bot appears. |
-| **Update** | `git pull`, then open PR Buddy again. It rebuilds what changed. |
+| **Update** | `git pull`, quit PR Buddy, then open it again. It rebuilds what changed. |
 | **Uninstall** | `./uninstall.sh` removes the app, login item, container and image. Add `--purge` to also delete settings, history and the saved token. |
 
 If PR Buddy can't start, a dialog says why (for example "Docker Desktop isn't installed") and links to the log.
@@ -67,7 +67,10 @@ the screen, so the bot stays put.
 
 The desk bot shows the dashboard in **its own window**, and the two take turns: while you're using the dashboard the floating
 bot hides, and it comes back as soon as you minimize (⌘M) or close (⌘W) the dashboard, click into another app, or click
-the bot in the dashboard's sidebar. PR Buddy has no Dock icon; the bot is its icon.
+the bot in the dashboard's sidebar. While PR Buddy runs it's a normal Mac app: it has a Dock icon (click it, or use its
+right-click menu, to bring the dashboard back), shows up in ⌘Tab, and the dashboard minimizes to the Dock, zooms and
+goes full screen (⌃⌘F). The bot is a floating panel, so it stays above other apps, even full-screen ones, on every Space.
+`./start.sh` wraps Electron as `desk/dist/PR Buddy.app` so the Dock, ⌘Tab and menu bar show PR Buddy and its icon.
 Alerts keep coming while the bot is hidden. Opening the dashboard again brings the same window back, so you never pile up
 duplicate tabs. PR links in it open in your browser. `./start.sh` opens this window
 (with `--no-desk`, it opens the dashboard in Chrome instead).
@@ -135,14 +138,25 @@ These filters only change what you see. To stop alerts from a repo, use *Setting
 
 ## Review with Claude
 
-Rows in *Others' PRs* have a **Review with Claude** button. It starts an interactive Claude session
+Each row in *Others' PRs* has a line of Claude actions:
+
+| Row shows | What it does |
+| --- | --- |
+| **Review with Claude** | Starts a new session that runs your review skill. Posts the "started reviewing" comment first. |
+| **Open Claude** | Opens Claude in the PR's repo folder without reviewing and posts nothing on GitHub. Use it to look around or ask questions first. |
+| **Re-review** | Resumes the PR's earlier session and runs the skill again. |
+| **Open review** | Resumes the earlier session without running anything, to read or continue the conversation. |
+| **New review** | Starts over in a new session and runs the skill. |
+| **Show Claude** | Shown while the PR's tab is running; brings it forward. |
+
+**Review with Claude** starts an interactive Claude session
 that runs your review skill (Claude Code's built-in `/code-review` by default) on the PR right away, in a terminal panel docked at the bottom of the dashboard.
 You answer the skill's prompts (approve or skip each finding) right there.
 
 - Each review gets its own tab; clicking the button again for the same PR brings its tab forward.
 - **Minimizing:** **▾ Minimize** shrinks the panel to its tab bar (reviews keep running). Click any tab or **▴ Show** to
   bring it back, or press **⌃`** (Ctrl+backtick). **⤒ Taller** gives the terminal most of the window.
-- **Show review:** while a review is running, its row's button reads **Show review** and jumps to that tab.
+- **Show Claude:** while a PR's session is running, its row's button reads **Show Claude** and jumps to that tab.
 - **Stopping a review:** closing a running review's tab asks first, inside the panel.
 - **Keys work like VS Code's terminal:**
   - **Shift+Enter** and **⌥Enter** start a new line in Claude's prompt.
@@ -152,9 +166,9 @@ You answer the skill's prompts (approve or skip each finding) right there.
 - Closing the dashboard while reviews run only hides it, so nothing is lost. Quitting PR Buddy ends them.
 - When Claude finishes, the tab keeps a shell open in the same folder (e.g. for `claude -c`).
 - **Re-review in the same session.** Each review starts with its own Claude session ID, which PR Buddy remembers per PR.
-  Once a PR has one, its button reads **Re-review with Claude** and resumes that session (`claude --resume <id>`), in
-  the same folder, then runs the skill again, so Claude still has the earlier findings and discussion. **New session**
-  next to it starts over. Sessions you've deleted in Claude are forgotten automatically.
+  Once a PR has one, **Re-review** resumes that session (`claude --resume <id>`), in
+  the same folder, then runs the skill again, so Claude still has the earlier findings and discussion. **New review**
+  starts over. Sessions you've deleted in Claude are forgotten automatically.
 
 Reviews run in auto mode by default, always from inside your local clone so Claude sees the repo's code and `CLAUDE.md`.
 PR Buddy looks for any folder directly under `~/Projects` whose `origin` is the PR's repository (so renamed folders

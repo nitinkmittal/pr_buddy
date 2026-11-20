@@ -131,7 +131,7 @@ function openDashboard(requested = SERVER) {
     if (DASHBOARD_TABS.has(tab)) dashboard.webContents.executeJavaScript(`window.selectTab && selectTab("${tab}")`).catch(() => {});
   } else {
     dashboard = new BrowserWindow({
-      ...DASHBOARD_SIZE, title: "PR Buddy", show: false,
+      ...DASHBOARD_SIZE, minWidth: 720, minHeight: 480, title: "PR Buddy", show: false,
       webPreferences: { contextIsolation: true, sandbox: true, preload: path.join(__dirname, "dashboard-preload.js") },
     });
     lockToServer(dashboard.webContents);
@@ -262,7 +262,7 @@ async function startClaudeReview(url, options) {
   }
 }
 
-async function runClaudeReview(url, { fresh = false } = {}) {
+async function runClaudeReview(url, { fresh = false, run = true } = {}) {
   const pr = parsePullUrl(url);
   if (!pr) return { ok: false, error: "Not a pull request link." };
   const review = await getReviewSettings();
@@ -277,8 +277,8 @@ async function runClaudeReview(url, { fresh = false } = {}) {
   }
   const sessionId = saved?.sessionId || crypto.randomUUID();
   const folder = clone?.dir || cwd;
-  const claudeArgs = buildClaudeArgs(pr, review, { sessionId, resume: Boolean(saved) });
-  const details = { folder, resumed: Boolean(saved), cloning: Boolean(clone) };
+  const claudeArgs = buildClaudeArgs(pr, review, { sessionId, resume: Boolean(saved), run });
+  const details = { folder, resumed: Boolean(saved), cloning: Boolean(clone), opened: !run };
   const remember = () => { if (!saved) sessionStore.saveSession(pr.url, sessionId, folder); };
   // The folder exists once the clone finishes; until then nobody else may pick it.
   if (clone) {
@@ -361,6 +361,8 @@ function createWindow() {
     ...restoreIconPosition(SIZES.icon),
     width,
     height,
+    // A panel floats over full-screen apps and every Space even though PR Buddy has a Dock icon.
+    type: "panel",
     // The bot never needs the keyboard, so it shouldn't take keyboard focus from the app you're in.
     focusable: false,
     frame: false,
@@ -405,7 +407,6 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.setName("PR Buddy");
-  app.dock?.hide();
   ipcMain.on("buddy", handleMessage);
   // Only the dashboard window's own page may ask for these.
   const checkDashboardSender = event => event.sender === dashboard?.webContents && checkServerUrl(event.senderFrame?.url);
@@ -415,7 +416,9 @@ if (!app.requestSingleInstanceLock()) {
     if (message?.type === "preview-sound") playSound(message.sound);
   });
   ipcMain.handle("claude-review", (event, url, options) =>
-    (checkDashboardSender(event) ? startClaudeReview(String(url), { fresh: options?.fresh === true }) : { ok: false, error: "Not allowed." }));
+    (checkDashboardSender(event)
+      ? startClaudeReview(String(url), { fresh: options?.fresh === true, run: options?.run !== false })
+      : { ok: false, error: "Not allowed." }));
   ipcMain.handle("claude-review-sessions", event => (checkDashboardSender(event) ? sessionStore.listResumable() : []));
   ipcMain.on("review-panel", event => { if (checkDashboardSender(event)) reviewPanel.toggle(); });
   ipcMain.on("review-panel-show", (event, url) => {
@@ -423,23 +426,42 @@ if (!app.requestSingleInstanceLock()) {
     if (pr) reviewPanel.showSession(pr.url);
   });
   app.whenReady().then(() => {
-    // Shown while the dashboard is open; ⌘Q here quits everything, Edit gives copy/paste in the search box.
+    // ⌘Q quits everything (server included); Edit gives copy/paste in the search box.
+    app.setAboutPanelOptions({ applicationName: "PR Buddy", applicationVersion: require("./package.json").version, version: "" });
     Menu.setApplicationMenu(Menu.buildFromTemplate([
-      { label: "PR Buddy", submenu: [{ label: "Quit PR Buddy", accelerator: "CmdOrCtrl+Q", click: stopServerAndExit }] },
+      { label: "PR Buddy", submenu: [
+        { role: "about" },
+        { type: "separator" },
+        { label: "Open Dashboard", accelerator: "CmdOrCtrl+0", click: () => openDashboard() },
+        { label: "Check GitHub Now", accelerator: "CmdOrCtrl+R", click: checkNow },
+        { type: "separator" },
+        { role: "hide" }, { role: "hideOthers" }, { role: "unhide" },
+        { type: "separator" },
+        { label: "Quit PR Buddy", accelerator: "CmdOrCtrl+Q", click: stopServerAndExit },
+      ] },
       { label: "File", submenu: [{ role: "close" }] },
       { role: "editMenu" },
       { label: "View", submenu: [
         { label: "Show or Minimize Claude Reviews", accelerator: "Ctrl+`", click: () => reviewPanel.toggle() },
         { type: "separator" },
-        { role: "reload" },
+        { role: "reload", accelerator: "CmdOrCtrl+Shift+R" },
+        { role: "togglefullscreen" },
       ] },
       { role: "windowMenu" },
     ]));
     // The pages need no camera, mic, location etc.; only allow notifications.
     session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => callback(permission === "notifications"));
     session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === "notifications");
+    app.dock?.setIcon(path.join(__dirname, "icon.png"));
+    app.dock?.setMenu(Menu.buildFromTemplate([
+      { label: "Open Dashboard", click: () => openDashboard() },
+      { label: "Check GitHub Now", click: checkNow },
+    ]));
     createWindow();
   });
+  // Clicking the Dock icon, or opening PR Buddy again while it runs, brings the dashboard back.
+  app.on("activate", () => openDashboard());
+  app.on("second-instance", () => openDashboard());
   app.on("before-quit", () => { quitting = true; });
   app.on("window-all-closed", () => app.quit());
 

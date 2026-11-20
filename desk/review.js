@@ -82,12 +82,13 @@ function resolveReviewSettings(saved, home = "") {
 }
 
 // New review: a session ID we pick, so it can be resumed later. Re-review: resume it and run the skill again.
-function buildClaudeArgs(pr, review, { sessionId, resume = false }) {
+// run=false just opens the session (new or resumed) without sending the skill prompt.
+function buildClaudeArgs(pr, review, { sessionId, resume = false, run = true }) {
   const args = resume ? ["--resume", sessionId] : ["-n", `Review ${pr.owner}/${pr.repo}#${pr.number}`, "--session-id", sessionId];
   if (review.permissionMode) args.push("--permission-mode", review.permissionMode);
   if (review.model) args.push("--model", review.model);
   if (review.effort) args.push("--effort", review.effort);
-  return [...args, ...review.extraArgs, `/${review.skill} ${pr.url}`];
+  return run ? [...args, ...review.extraArgs, `/${review.skill} ${pr.url}`] : [...args, ...review.extraArgs];
 }
 
 // A login shell (so PATH and certs match a normal terminal) runs Claude, then $0 (your shell) stays open for follow-ups.

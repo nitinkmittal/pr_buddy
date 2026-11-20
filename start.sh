@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Start PR Buddy: the server in Docker, the floating desk bot, and the dashboard window.
-# Flags: --no-open (don't show the dashboard), --no-desk (no desk bot; dashboard opens in the browser).
+# Flags: --no-open (don't show the dashboard), --no-desk (no desk bot; dashboard opens in the browser),
+#        --keep-desk (if the desk app is already running, just bring its dashboard forward instead of restarting it).
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -9,10 +10,12 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:/Applications/Docker.app/Contents/
 
 OPEN_DASHBOARD=1
 START_DESK=1
+KEEP_DESK=0
 for arg in "$@"; do
   case "$arg" in
     --no-open) OPEN_DASHBOARD=0 ;;
     --no-desk) START_DESK=0 ;;
+    --keep-desk) KEEP_DESK=1 ;;
   esac
 done
 
@@ -84,16 +87,26 @@ start_server() {
 start_desk() {
   command -v npm >/dev/null || fail "Node.js isn't installed, so the desk bot can't run. Install it with: brew install node"
   [ -f desk/node_modules/electron/path.txt ] || desk/install.sh >tmp/desk-install.log 2>&1 || fail "Couldn't install the desk bot. Details: tmp/desk-install.log"
-  # Restart so the bot picks up the current port and code; wait so the new one isn't refused as a second instance.
-  pkill -f "$PWD/desk/node_modules/electron" 2>/dev/null || true
-  for _ in $(seq 1 10); do
-    pgrep -f "$PWD/desk/node_modules/electron" >/dev/null || break
-    sleep 0.5
-  done
+  # A named app bundle, so the Dock and ⌘Tab say PR Buddy; plain Electron still works if this fails.
+  local electron="$PWD/desk/dist/PR Buddy.app/Contents/MacOS/Electron"
+  desk/build-app.sh >tmp/desk-app.log 2>&1 || electron="$PWD/desk/node_modules/.bin/electron"
+  local running="$PWD/desk/(node_modules/electron|dist/PR Buddy.app)"
   local flags=()
   [ "$OPEN_DASHBOARD" = 1 ] && flags+=(--show-dashboard)
   # Electron rejects some Node flags (e.g. --use-system-ca), so don't pass NODE_OPTIONS through.
-  env -u NODE_OPTIONS PR_BUDDY_URL="$URL" nohup desk/node_modules/.bin/electron desk ${flags[@]+"${flags[@]}"} > tmp/desk.log 2>&1 &
+  if [ "$KEEP_DESK" = 1 ] && pgrep -f "$running" >/dev/null; then
+    # The running app gets this second launch as "second-instance" and shows its dashboard; its reviews keep running.
+    [ "$OPEN_DASHBOARD" = 1 ] && env -u NODE_OPTIONS PR_BUDDY_URL="$URL" "$electron" desk >/dev/null 2>&1
+    echo "PR Buddy is already running."
+    return
+  fi
+  # Restart so the bot picks up the current port and code; wait so the new one isn't refused as a second instance.
+  pkill -f "$running" 2>/dev/null || true
+  for _ in $(seq 1 10); do
+    pgrep -f "$running" >/dev/null || break
+    sleep 0.5
+  done
+  env -u NODE_OPTIONS PR_BUDDY_URL="$URL" nohup "$electron" desk ${flags[@]+"${flags[@]}"} > tmp/desk.log 2>&1 &
   echo "Desk bot started. Right-click it for options; 'Quit PR Buddy' stops everything."
 }
 

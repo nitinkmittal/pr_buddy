@@ -393,10 +393,9 @@ function renderPrRow(pr, kind) {
   if (kind === "mine") meta.push(`<span>💬 ${escapeHtml(pr.comments)}</span>`);
   else meta.push(`<span>${escapeHtml(pr.author)}${bot}</span>`);
   meta.push(`<span>Updated ${formatRelativeTime(pr.updated_at)}</span>`);
-  if (kind !== "mine") meta.push(renderReviewButton(pr));
   const reviews = summarizeReviews(pr);
   const checks = summarizeChecks(pr);
-  const you = kind === "others" ? renderMyReview(pr) : "";
+  const you = kind === "others" ? renderMyReview(pr) + renderClaudeLine(pr) : "";
   return `<li class="pr-row">
     <img class="avatar" src="${escapeHtml(getSafeUrl(pr.author_avatar))}" alt="" loading="lazy">
     <div><a class="pr-title" href="${escapeHtml(getSafeUrl(pr.url))}" target="_blank" rel="noopener" title="${escapeHtml(pr.title)}"><span class="pr-title-text">${escapeHtml(pr.title)}</span><span class="num">#${escapeHtml(pr.number)}</span></a>
@@ -419,21 +418,29 @@ let panelSessions = new Map();
 // PR URL -> label shown while a review is starting, so a re-render can't reset the button mid-start.
 const startingReviews = new Map();
 
-function renderReviewButton(pr) {
+// One line of Claude actions per PR: review (posts "started reviewing"), or just open Claude there.
+function renderClaudeLine(pr) {
   const starting = startingReviews.get(pr.url);
-  if (starting) return `<button type="button" class="claude-review" disabled>${CLAUDE_MARK}<span>${escapeHtml(starting)}</span></button>`;
+  const line = inner => `<div class="claude-line">${inner}</div>`;
+  if (starting) return line(`<button type="button" class="claude-review" disabled>${CLAUDE_MARK}<span>${escapeHtml(starting)}</span></button>`);
   if (panelSessions.get(pr.url)) {
-    return `<button type="button" class="claude-review running" data-show-review="${escapeHtml(getSafeUrl(pr.url))}" title="Bring this PR's review tab forward">${CLAUDE_MARK}<span>Show review</span></button>`;
+    return line(`<button type="button" class="claude-review running" data-show-review="${escapeHtml(getSafeUrl(pr.url))}" title="Bring this PR's Claude tab forward">${CLAUDE_MARK}<span>Show Claude</span></button>`
+      + `<span class="claude-note">running below</span>`);
   }
   const claimed = getActiveClaims(pr).others.length > 0;
   const data = `data-review-url="${escapeHtml(getSafeUrl(pr.url))}" data-pr-id="${escapeHtml(pr.id)}" data-claimed="${claimed ? 1 : 0}"`;
-  const cls = `claude-review${claimed ? " claimed" : ""}`;
   // A teammate is on it: still offered, but quieter and it asks first.
-  const button = (label, tip, extra = "") => `<button type="button" class="${cls}" ${data} ${extra} title="${tip}">${CLAUDE_MARK}<span>${claimed ? "Review anyway" : label}</span></button>`;
-  if (!dashboardBridge) return renderClaim(pr) + button("Review with Claude", "Copy the Claude command for this PR");
-  if (!resumableReviews.has(pr.url)) return renderClaim(pr) + button("Review with Claude", "Start a Claude review of this PR");
-  return `${renderClaim(pr)}<span class="review-actions">${button("Re-review with Claude", "Resume your earlier Claude session for this PR and review it again")}`
-    + `<button type="button" class="link review-fresh" ${data} data-review-fresh="1" title="Start a new Claude session instead of resuming the earlier one">New session</button></span>`;
+  const primary = (label, tip, extra = "") => `<button type="button" class="claude-review${claimed ? " claimed" : ""}" ${data} ${extra} title="${tip}">${CLAUDE_MARK}<span>${claimed ? "Review anyway" : label}</span></button>`;
+  const action = (label, tip, extra) => `<button type="button" class="link claude-action" ${data} ${extra} title="${tip}">${label}</button>`;
+  if (!dashboardBridge) return line(renderClaim(pr) + primary("Review with Claude", "Copy the Claude command for this PR"));
+  const canOpen = Boolean(dashboardBridge.openClaude);
+  if (!resumableReviews.has(pr.url)) {
+    return line(renderClaim(pr) + primary("Review with Claude", "Start a Claude review of this PR")
+      + (canOpen ? action("Open Claude", "Open Claude in this PR's repo folder without starting a review (posts nothing on GitHub)", 'data-open="1"') : ""));
+  }
+  return line(renderClaim(pr) + primary("Re-review", "Resume your earlier Claude session for this PR and review it again")
+    + (canOpen ? action("Open review", "Open your earlier Claude session for this PR without reviewing again", 'data-open="1"') : "")
+    + action("New review", "Start a new Claude session and review this PR from scratch", 'data-review-fresh="1"'));
 }
 
 async function refreshResumableReviews() {
@@ -1214,7 +1221,8 @@ function flashButton(button, label, tip) {
 function describeReviewStart(result) {
   if (result.existing) return "Already running below";
   const where = result.mode === "panel" ? "below" : `in ${result.terminalApp}`;
-  if (result.cloning) return `Cloning, then reviewing ${where}`;
+  if (result.cloning) return `Cloning, then ${result.opened ? "opening Claude" : "reviewing"} ${where}`;
+  if (result.opened) return `Opened ${where}`;
   return `${result.resumed ? "Resumed" : "Started"} ${where}`;
 }
 
@@ -1228,6 +1236,16 @@ function setStartingLabel(url, label, ms = 0) {
 async function startClaudeReview(button) {
   const url = button.dataset.reviewUrl;
   if (startingReviews.has(url)) return;
+  const fresh = button.dataset.reviewFresh === "1";
+  // Just opening Claude isn't reviewing, so it posts no "started reviewing" comment.
+  if (button.dataset.open === "1" && dashboardBridge?.openClaude) {
+    setStartingLabel(url, "Opening…");
+    const result = await dashboardBridge.openClaude(url, fresh).catch(() => ({ ok: false, error: "The desk app didn't answer." }));
+    setStartingLabel(url, result.ok ? `✓ ${describeReviewStart(result)}` : "Couldn't open Claude", 3000);
+    if (!result.ok) alert(`Couldn't open Claude.\n\n${result.error}`);
+    refreshResumableReviews();
+    return;
+  }
   setStartingLabel(url, "Checking…");
   if (!settings?.claude_review) await loadSettings().catch(() => {});
   if (!(await claimReview(button))) {
@@ -1236,7 +1254,6 @@ async function startClaudeReview(button) {
   }
   if (dashboardBridge?.startClaudeReview) {
     setStartingLabel(url, "Starting…");
-    const fresh = button.dataset.reviewFresh === "1";
     const result = await dashboardBridge.startClaudeReview(url, fresh).catch(() => ({ ok: false, error: "The desk app didn't answer." }));
     setStartingLabel(url, result.ok ? `✓ ${describeReviewStart(result)}` : "Couldn't start review", 3000);
     if (!result.ok) alert(`Couldn't start the Claude review.\n\n${result.error}`);
@@ -1338,7 +1355,7 @@ function bindFilterControls() {
     if (e.target.closest('[data-action="clear-filters"]')) clearAll();
     const showButton = e.target.closest("[data-show-review]");
     if (showButton) return dashboardBridge?.showReview(showButton.dataset.showReview);
-    const reviewButton = e.target.closest(".claude-review, .review-fresh");
+    const reviewButton = e.target.closest(".claude-review, .claude-action");
     if (reviewButton && !reviewButton.disabled) startClaudeReview(reviewButton);
     return undefined;
   });
