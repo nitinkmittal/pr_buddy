@@ -52,3 +52,34 @@ def test_reviewing_moves_pr_to_reviewed_and_new_commits_alert(tmp_path, monkeypa
     assert all(e["type"] != "review_requested" for e in events)
     events = run_poll(poller, FakeClient([], reviewed=[build_pr("P", head_sha="b")]), settings)
     assert [e["type"] for e in events] == ["new_commits"] and "after your review" in events[0]["message"]
+
+
+def test_unexpected_error_is_reported_and_polling_continues(tmp_path, monkeypatch):
+    monkeypatch.setattr(poller_module, "STATE_PATH", tmp_path / "state.json")
+    monkeypatch.setenv("GH_TOKEN", "x")
+    calls = []
+
+    class BrokenClient(FakeClient):
+        def __init__(self, *args):
+            super().__init__([])
+
+        async def fetch_dashboard(self, settings):
+            calls.append(1)
+            raise TypeError("'NoneType' object is not subscriptable")
+
+        async def close(self):
+            pass
+
+    monkeypatch.setattr(poller_module, "GitHubClient", BrokenClient)
+
+    async def run_twice():
+        poller = poller_module.Poller()
+        task = asyncio.create_task(poller.run_forever())
+        await asyncio.sleep(0.05)
+        poller.request_refresh()
+        await asyncio.sleep(0.05)
+        task.cancel()
+        return poller
+
+    poller = asyncio.run(run_twice())
+    assert len(calls) == 2 and "unexpectedly" in poller.error and poller.check_alive()

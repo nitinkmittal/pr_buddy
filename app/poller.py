@@ -23,6 +23,8 @@ from .tracker import (
 log = logging.getLogger("pr-buddy")
 STATE_PATH = settings_store.DATA_DIR / "state.json"
 MAX_EVENTS = 100
+# After this many partial searches in a row, tell the user instead of quietly waiting.
+PARTIAL_LIMIT = 3
 
 
 def build_scope_key(settings: dict) -> str:
@@ -45,6 +47,8 @@ class Poller:
         self.error: str | None = None
         self.has_baseline = False
         self.polling = False
+        self.partial_count = 0
+        self.heartbeat = datetime.now(timezone.utc)
         self.load_state()
 
     def load_state(self):
@@ -99,6 +103,11 @@ class Poller:
                 queue.get_nowait()
             queue.put_nowait(message)
 
+    def check_alive(self) -> bool:
+        """False when the poll loop has stopped or hung well past its interval."""
+        limit = settings_store.load_settings()["poll_interval_seconds"] + 180
+        return (datetime.now(timezone.utc) - self.heartbeat).total_seconds() < limit
+
     def request_refresh(self):
         self.wake.set()
 
@@ -151,18 +160,27 @@ class Poller:
                 try:
                     new_events = await self.run_poll(client, settings)
                     self.error = None
+                    self.partial_count = 0
                     self.last_poll = datetime.now(timezone.utc).isoformat()
                     self.save_state()
                     if new_events:
                         self.broadcast({"type": "events", "events": new_events})
                 except PartialResultsError as exc:
-                    # Transient GitHub search glitch: keep the last good snapshot, don't alarm the user.
+                    # Usually a transient search glitch; if it keeps happening (e.g. SSO not authorised), say so.
                     log.warning("skipped poll: %s", exc)
-                except (GitHubError, httpx.HTTPError, KeyError, ValueError) as exc:
+                    self.partial_count += 1
+                    if self.partial_count >= PARTIAL_LIMIT:
+                        self.error = f"{exc}. If your org uses SAML SSO, authorise your token for it."
+                except (GitHubError, httpx.HTTPError) as exc:
                     log.warning("poll failed: %s", exc)
                     self.error = str(exc) or exc.__class__.__name__
+                except Exception as exc:
+                    # Never let one odd response or a disk error stop polling for good.
+                    log.exception("poll crashed")
+                    self.error = f"Checking GitHub failed unexpectedly ({exc.__class__.__name__}). Retrying."
                 finally:
                     self.polling = False
+            self.heartbeat = datetime.now(timezone.utc)
             self.broadcast({"type": "state", "state": self.build_public_state()})
             try:
                 await asyncio.wait_for(self.wake.wait(), timeout=settings["poll_interval_seconds"])

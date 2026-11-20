@@ -15,6 +15,8 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(mess
 STATIC_DIR = Path(__file__).parent / "static"
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "[::1]"}
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+# A custom header forces a CORS preflight (which we never approve), so other sites can't send changes.
+CHANGE_HEADER = "x-pr-buddy"
 # Inline style attributes are used for theme swatches and facet bars; scripts must come from our own files.
 CONTENT_SECURITY_POLICY = "; ".join([
     "default-src 'self'",
@@ -35,15 +37,16 @@ SECURITY_HEADERS = {
     "Referrer-Policy": "no-referrer",
 }
 poller: Poller | None = None
+poll_task: asyncio.Task | None = None
 
 
 @asynccontextmanager
 async def run_lifespan(app: FastAPI):
-    global poller
+    global poller, poll_task
     poller = Poller()
-    task = asyncio.create_task(poller.run_forever())
+    poll_task = asyncio.create_task(poller.run_forever())
     yield
-    task.cancel()
+    poll_task.cancel()
 
 
 app = FastAPI(title="PR Buddy", lifespan=run_lifespan)
@@ -59,11 +62,13 @@ def check_request_allowed(request: Request) -> bool:
     # Rejecting other Host names blocks DNS-rebinding sites from reading or changing anything.
     if get_hostname(request.headers.get("host", "")) not in LOCAL_HOSTS:
         return False
-    # Changes must come from our own pages (or non-browser clients, which send no Origin).
+    if request.method in SAFE_METHODS:
+        return True
+    # Changes must carry our header and, from a browser, come from this exact origin (port included).
     origin = request.headers.get("origin")
-    if request.method not in SAFE_METHODS and origin:
-        return get_hostname(origin.split("://", 1)[-1]) in LOCAL_HOSTS
-    return True
+    if origin and origin.split("://", 1)[-1] != request.headers.get("host"):
+        return False
+    return request.headers.get(CHANGE_HEADER) == "1"
 
 
 @app.middleware("http")
@@ -90,7 +95,9 @@ async def get_index():
 
 @app.get("/healthz")
 async def get_health():
-    return {"ok": True}
+    # Unhealthy (in docker ps and Docker Desktop) when the poll loop died or hung.
+    alive = poll_task is not None and not poll_task.done() and poller.check_alive()
+    return JSONResponse({"ok": alive}, status_code=200 if alive else 503)
 
 
 @app.get("/api/state")
@@ -136,14 +143,15 @@ async def clear_events():
 
 @app.get("/api/stream")
 async def stream_updates(request: Request, client: str = "browser"):
-    queue = poller.add_subscriber()
     is_desk = client == "desk"
-    if is_desk:
-        # Tell browser tabs the desktop bot is handling alerts.
-        poller.desk_clients += 1
-        poller.broadcast({"type": "state", "state": poller.build_public_state()})
 
     async def generate_messages():
+        # Subscribe inside the generator so the finally block always undoes it.
+        queue = poller.add_subscriber()
+        if is_desk:
+            # Tell browser tabs the desktop bot is handling alerts.
+            poller.desk_clients += 1
+            poller.broadcast({"type": "state", "state": poller.build_public_state()})
         try:
             yield f"data: {json.dumps({'type': 'state', 'state': poller.build_public_state()})}\n\n"
             while not await request.is_disconnected():
