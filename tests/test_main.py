@@ -57,6 +57,11 @@ def test_same_origin_change_is_allowed(client):
     {"claude_review": {"model": "opus; id"}},
     {"claude_review": {"extra_args": "--dangerously-skip-permissions"}},
     {"claude_review": {"extra_args": "--add-dir $(id)"}},
+    {"claude_review": {"extra_args": "--allowedTools=Bash"}},
+    {"claude_review": {"extra_args": "--mcp-config /tmp/x.json"}},
+    {"claude_review": {"extra_args": "--add-dir --settings"}},
+    {"claude_review": {"repos_dir": "~/.claude/skills"}},
+    {"claude_review": {"repos_dir": "~/Library/Mobile Documents"}},
     ["not", "an", "object"],
 ])
 def test_invalid_settings_are_rejected_and_not_saved(client, payload):

@@ -48,7 +48,7 @@ DEFAULT_SETTINGS = {
     "notify": {t: t not in ("review_request_cleared", "checks_passed") for t in EVENT_TYPES},
     # The desk app runs `claude [options] "/<skill> <PR url>"` in <repos_dir>/<repo> when that clone exists.
     "claude_review": {
-        "skill": "gp-nitin-review-pr", "repos_dir": "~/Projects", "open_in": "panel", "terminal_app": "Terminal",
+        "skill": "code-review", "repos_dir": "~/Projects", "open_in": "panel", "terminal_app": "Terminal",
         "permission_mode": "auto", "model": "", "effort": "", "extra_args": "",
     },
 }
@@ -62,8 +62,12 @@ SKILL_PATTERN = re.compile(r"^[A-Za-z0-9][\w:.-]{0,99}$")
 TERMINAL_APP_PATTERN = re.compile(r"^[\w][\w .-]{0,59}$")
 REPOS_DIR_PATTERN = re.compile(r"^[~/][^\x00-\x1f\x7f]{0,499}$")
 MODEL_PATTERN = re.compile(r"^[\w.:\[\]-]{0,80}$")
-EXTRA_ARG_PATTERN = re.compile(r"^[\w@%+=:,./~-]+$")
-FORBIDDEN_ARG_PATTERN = re.compile(r"dangerously|bypassPermissions", re.IGNORECASE)
+EXTRA_VALUE_PATTERN = re.compile(r"^[\w@%+=:,./~-]+$")
+# Only flags that can't widen what Claude may run unprompted; the desk app applies the same list.
+EXTRA_VALUE_FLAGS = {"--add-dir", "--fallback-model", "--agent"}
+EXTRA_PLAIN_FLAGS = {"--verbose", "--debug"}
+# Hidden folders (~/.claude…) and ~/Library are off limits for clones.
+REPOS_DIR_FORBIDDEN = re.compile(r"(^|/)\.|^~/Library(/|$)")
 # "" = Claude's own default. bypassPermissions is left out on purpose: the PR under review is untrusted input.
 PERMISSION_MODES = ["", "auto", "acceptEdits", "manual", "plan", "dontAsk"]
 EFFORTS = ["", "low", "medium", "high", "xhigh", "max"]
@@ -132,13 +136,15 @@ def validate_claude_review(review: dict) -> dict:
     cleaned = {k: v.strip() if isinstance(v, str) else v for k, v in review.items()}
     cleaned["skill"] = cleaned["skill"].lstrip("/") if isinstance(cleaned["skill"], str) else cleaned["skill"]
     checks = (
-        ("skill", SKILL_PATTERN, "Claude review skill must be a skill name like gp-nitin-review-pr."),
+        ("skill", SKILL_PATTERN, "Claude review skill must be a skill name like code-review."),
         ("repos_dir", REPOS_DIR_PATTERN, "Projects folder must be a path starting with ~ or /."),
         ("terminal_app", TERMINAL_APP_PATTERN, "Terminal app must be an app name like Terminal or iTerm."),
     )
     for key, pattern, message in checks:
         if not isinstance(cleaned[key], str) or not pattern.match(cleaned[key]):
             raise SettingsError(message)
+    if REPOS_DIR_FORBIDDEN.search(cleaned["repos_dir"]):
+        raise SettingsError("Projects folder can't be a hidden folder or inside ~/Library.")
     choices = (
         ("open_in", OPEN_IN, "Open reviews in must be panel or terminal."),
         ("permission_mode", PERMISSION_MODES, f"Permission mode must be one of: {', '.join(m or 'default' for m in PERMISSION_MODES)}."),
@@ -154,9 +160,20 @@ def validate_claude_review(review: dict) -> dict:
 
 
 def validate_extra_args(text) -> str:
-    args = text.split() if isinstance(text, str) else None
-    if args is None or len(args) > 20 or not all(EXTRA_ARG_PATTERN.match(a) and not FORBIDDEN_ARG_PATTERN.search(a) for a in args):
-        raise SettingsError("Extra Claude arguments must be plain flags and values (no quotes or shell characters, no permission bypass).")
+    message = "Extra Claude arguments can only be --add-dir PATH, --fallback-model NAME, --agent NAME, --verbose or --debug."
+    tokens = text.split() if isinstance(text, str) else None
+    if tokens is None or len(tokens) > 20:
+        raise SettingsError(message)
+    args, rest = [], iter(tokens)
+    for token in rest:
+        flag, _, inline = token.partition("=")
+        if flag in EXTRA_PLAIN_FLAGS and "=" not in token:
+            args.append(flag)
+            continue
+        value = inline if "=" in token else next(rest, "")
+        if flag not in EXTRA_VALUE_FLAGS or not value or value.startswith("-") or not EXTRA_VALUE_PATTERN.match(value):
+            raise SettingsError(message)
+        args += [flag, value]
     return " ".join(args)
 
 

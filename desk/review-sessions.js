@@ -4,7 +4,18 @@ const path = require("node:path");
 
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-// Claude keeps each session at <config>/projects/<encoded folder>/<id>.jsonl.
+// Claude keeps each session at <config>/projects/<encoded folder>/<id>.jsonl; one scan finds them all.
+function listSessionIds(claudeDir) {
+  const projects = path.join(claudeDir, "projects");
+  const ids = new Set();
+  try {
+    for (const dir of fs.readdirSync(projects)) {
+      for (const name of fs.readdirSync(path.join(projects, dir))) if (name.endsWith(".jsonl")) ids.add(name.slice(0, -6));
+    }
+  } catch { /* no Claude sessions yet */ }
+  return ids;
+}
+
 function checkSessionExists(sessionId, claudeDir) {
   if (!SESSION_ID.test(String(sessionId))) return false;
   const projects = path.join(claudeDir, "projects");
@@ -33,7 +44,7 @@ function createSessionStore(file, claudeDir) {
   // Only sessions Claude actually saved, in a folder that still exists, are worth resuming.
   function getSession(prUrl) {
     const saved = readAll()[prUrl];
-    if (!saved || !checkSessionExists(saved.sessionId, claudeDir) || !fs.existsSync(saved.cwd)) return null;
+    if (!saved || !checkSessionExists(saved.sessionId, claudeDir) || !fs.existsSync(String(saved.cwd))) return null;
     return saved;
   }
 
@@ -44,7 +55,9 @@ function createSessionStore(file, claudeDir) {
   // Also drops entries whose session is gone, so the file doesn't grow forever.
   function listResumable() {
     const all = readAll();
-    const kept = Object.fromEntries(Object.entries(all).filter(([url]) => getSession(url)));
+    const ids = listSessionIds(claudeDir);
+    const kept = Object.fromEntries(Object.entries(all).filter(([, saved]) =>
+      saved && SESSION_ID.test(String(saved.sessionId)) && ids.has(saved.sessionId) && fs.existsSync(String(saved.cwd))));
     if (Object.keys(kept).length !== Object.keys(all).length) writeAll(kept);
     return Object.keys(kept);
   }

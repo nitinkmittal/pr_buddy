@@ -7,7 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { checkSameOrigin, checkWebUrl, parseUrl } = require("./urls");
 const {
-  buildClaudeArgs, buildPtyEnv, buildRepoUrl, buildReviewScript, buildShellArgs, checkRemoteMatches, parsePullUrl,
+  buildClaudeArgs, buildPtyEnv, buildRepoUrl, buildReviewScript, buildShellCommand, checkPullHost, checkRemoteMatches, parsePullUrl,
   resolveReviewSettings, selectCloneDir,
 } = require("./review");
 const { createReviewPanel } = require("./review-panel");
@@ -28,6 +28,7 @@ const REVIEW_SCRIPT_DIR = path.join(REPO_ROOT, "tmp", "reviews");
 const BOT_SYNC_DELAY_MS = 150;
 // Safety net in case macOS changes window state without telling us.
 const BOT_CHECK_INTERVAL_MS = 5000;
+const SETTINGS_TIMEOUT_MS = 5000;
 
 let win = null;
 let dashboard = null;
@@ -36,6 +37,9 @@ let side = "left"; // which side of the bot the update bubble opens on
 let drag = null;
 let botSyncTimer = null;
 let stopping = false;
+let quitting = false;
+// Folders a review is cloning into right now, so two clicks never pick the same one.
+const pendingClones = new Set();
 const reviewPanel = createReviewPanel({ onChange: sendPanelStatus });
 const sessionStore = createSessionStore(
   path.join(app.getPath("userData"), "review-sessions.json"),
@@ -131,9 +135,9 @@ function openDashboard(requested = SERVER) {
     });
     lockToServer(dashboard.webContents);
     reviewPanel.attach(dashboard);
-    // Closing hides instead while reviews run, so their terminals survive.
+    // Closing hides instead while reviews run, so their terminals survive (but never blocks quitting or logout).
     dashboard.on("close", event => {
-      if (!reviewPanel.hasSessions()) return;
+      if (quitting || !reviewPanel.hasRunningSessions()) return;
       event.preventDefault();
       dashboard.hide();
     });
@@ -192,12 +196,12 @@ function showNotification({ title, body, url }) {
 }
 
 async function getReviewSettings() {
+  let saved = {};
   try {
-    const resp = await net.fetch(`${SERVER}/api/settings`);
-    return resolveReviewSettings((await resp.json()).settings?.claude_review, os.homedir());
-  } catch {
-    return resolveReviewSettings({}, os.homedir());
-  }
+    const resp = await net.fetch(`${SERVER}/api/settings`, { signal: AbortSignal.timeout(SETTINGS_TIMEOUT_MS) });
+    saved = (await resp.json()).settings || {};
+  } catch { /* defaults */ }
+  return { ...resolveReviewSettings(saved.claude_review, os.homedir()), graphqlUrl: saved.github_graphql_url };
 }
 
 function getOriginRemote(dir) {
@@ -218,10 +222,10 @@ async function resolveReviewFolder(pr, reposDir) {
   // The folder named after the repo wins if several clones match.
   names.sort((a, b) => (b === pr.repo) - (a === pr.repo));
   const remotes = await Promise.all(names.map(name => getOriginRemote(path.join(reposDir, name))));
-  const match = names.find((name, i) => checkRemoteMatches(remotes[i], pr.owner, pr.repo));
+  const match = names.find((name, i) => checkRemoteMatches(remotes[i], pr));
   if (match) return { cwd: path.join(reposDir, match), cloneDir: null };
   fs.mkdirSync(reposDir, { recursive: true });
-  return { cwd: reposDir, cloneDir: selectCloneDir(pr, reposDir, fs.existsSync) };
+  return { cwd: reposDir, cloneDir: selectCloneDir(pr, reposDir, dir => pendingClones.has(dir) || fs.existsSync(dir)) };
 }
 
 function sendPanelStatus(status) {
@@ -249,10 +253,19 @@ function openReviewInTerminalApp({ pr, claudeArgs, cwd, clone, terminalApp }) {
 
 // Starts an interactive Claude session running the review skill on this PR, in the panel or a terminal app.
 // The PR's earlier session is resumed (same folder, same conversation) unless a fresh one is asked for.
-async function startClaudeReview(url, { fresh = false } = {}) {
+async function startClaudeReview(url, options) {
+  try {
+    return await runClaudeReview(url, options);
+  } catch (err) {
+    return { ok: false, error: `Couldn't start the review: ${err.message}` };
+  }
+}
+
+async function runClaudeReview(url, { fresh = false } = {}) {
   const pr = parsePullUrl(url);
   if (!pr) return { ok: false, error: "Not a pull request link." };
   const review = await getReviewSettings();
+  if (!checkPullHost(pr, review.graphqlUrl)) return { ok: false, error: `PRs from ${pr.host} aren't allowed. Check the GitHub endpoint in Settings.` };
   const saved = fresh ? null : sessionStore.getSession(pr.url);
   let cwd = saved?.cwd;
   let clone = null;
@@ -266,26 +279,27 @@ async function startClaudeReview(url, { fresh = false } = {}) {
   const claudeArgs = buildClaudeArgs(pr, review, { sessionId, resume: Boolean(saved) });
   const details = { folder, resumed: Boolean(saved), cloning: Boolean(clone) };
   const remember = () => { if (!saved) sessionStore.saveSession(pr.url, sessionId, folder); };
+  // The folder exists once the clone finishes; until then nobody else may pick it.
+  if (clone) {
+    pendingClones.add(clone.dir);
+    setTimeout(() => pendingClones.delete(clone.dir), 10 * 60 * 1000);
+  }
 
   if (review.openIn === "terminal") {
     const result = await openReviewInTerminalApp({ pr, claudeArgs, cwd, clone, terminalApp: review.terminalApp });
     if (result.ok) remember();
     return { ...result, ...details };
   }
-  const shell = resolveLoginShell();
-  try {
-    const { existing } = reviewPanel.startSession({
-      key: pr.url, title: `${pr.repo}#${pr.number}`,
-      tip: `${pr.owner}/${pr.repo}#${pr.number} in ${folder}${saved ? " (resumed)" : ""}\nSession ${sessionId}`,
-      file: shell, args: buildShellArgs(shell, claudeArgs, clone), cwd, env: buildPtyEnv(process.env),
-    });
-    // A tab already running for this PR keeps its own session.
-    if (existing) return { ok: true, mode: "panel", existing, folder };
-    remember();
-    return { ok: true, mode: "panel", existing, ...details };
-  } catch (err) {
-    return { ok: false, error: `Couldn't start the terminal: ${err.message}` };
-  }
+  const [file, args] = buildShellCommand(resolveLoginShell(), claudeArgs, clone);
+  const { existing } = reviewPanel.startSession({
+    key: pr.url, title: `${pr.repo}#${pr.number}`,
+    tip: `${pr.owner}/${pr.repo}#${pr.number} in ${folder}${saved ? " (resumed)" : ""}\nSession ${sessionId}`,
+    file, args, cwd, env: buildPtyEnv(process.env),
+  });
+  // A tab already running for this PR keeps its own session.
+  if (existing) return { ok: true, mode: "panel", existing, folder };
+  remember();
+  return { ok: true, mode: "panel", existing, ...details };
 }
 
 function checkNow() {
@@ -371,7 +385,10 @@ function createWindow() {
   keepBotFloating();
   setInterval(syncBotVisibility, BOT_CHECK_INTERVAL_MS);
   lockToServer(win.webContents);
-  win.webContents.on("did-fail-load", (_e, _code, _desc, url) => { if (!url.startsWith("data:")) showOffline(); });
+  // -3 is an aborted navigation (e.g. a reload), not the server being down.
+  win.webContents.on("did-fail-load", (_e, code, _desc, url, isMainFrame) => {
+    if (isMainFrame && code !== -3 && !url.startsWith("data:")) showOffline();
+  });
   win.webContents.on("did-finish-load", () => {
     // A freshly loaded page always starts as the icon, so the window must match.
     if (level !== "icon") resizeWindow("icon");
@@ -414,6 +431,7 @@ if (!app.requestSingleInstanceLock()) {
     session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === "notifications");
     createWindow();
   });
+  app.on("before-quit", () => { quitting = true; });
   app.on("window-all-closed", () => app.quit());
 
 }

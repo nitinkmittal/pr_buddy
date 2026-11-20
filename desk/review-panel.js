@@ -63,7 +63,8 @@ function createReviewPanel({ onChange }) {
     ready = false;
     for (const event of ["resize", "maximize", "unmaximize", "enter-full-screen", "leave-full-screen"]) win.on(event, updateLayout);
     win.webContents.on("did-finish-load", () => onChange(getStatus()));
-    win.on("closed", () => { host = null; view = null; ready = false; });
+    // The view's renderer outlives the window unless closed explicitly.
+    win.on("closed", () => { view?.webContents.close(); host = null; view = null; ready = false; });
   }
 
   function show(focus = true) {
@@ -161,7 +162,8 @@ function createReviewPanel({ onChange }) {
     }
   });
 
-  return { attach, startSession, toggle, getStatus, killAll, hasSessions: () => sessions.size > 0 };
+  const hasRunningSessions = () => [...sessions.values()].some(session => session.running);
+  return { attach, startSession, toggle, getStatus, killAll, hasRunningSessions };
 }
 
 module.exports = { createReviewPanel };

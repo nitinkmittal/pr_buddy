@@ -2,7 +2,7 @@
 const path = require("node:path");
 
 const DEFAULT_REVIEW = {
-  skill: "gp-nitin-review-pr", repos_dir: "~/Projects", open_in: "panel", terminal_app: "Terminal",
+  skill: "code-review", repos_dir: "~/Projects", open_in: "panel", terminal_app: "Terminal",
   permission_mode: "auto", model: "", effort: "", extra_args: "",
 };
 // bypassPermissions is left out on purpose: the PR under review is untrusted input.
@@ -13,8 +13,12 @@ const NAME_PART = /^[A-Za-z0-9_.-]+$/;
 const SKILL_NAME = /^[A-Za-z0-9][\w:.-]{0,99}$/;
 const TERMINAL_APP = /^[\w][\w .-]{0,59}$/;
 const MODEL_NAME = /^[\w.:[\]-]{0,80}$/;
-const EXTRA_ARG = /^[\w@%+=:,./~-]+$/;
-const FORBIDDEN_ARG = /dangerously|bypassPermissions/i;
+const EXTRA_VALUE = /^[\w@%+=:,./~-]+$/;
+// Only flags that can't widen what Claude may run unprompted (no --allowedTools, --settings, --mcp-config…).
+const VALUE_FLAGS = new Set(["--add-dir", "--fallback-model", "--agent"]);
+const PLAIN_FLAGS = new Set(["--verbose", "--debug"]);
+// Shells that can run our POSIX programs; for others (fish, nu…) zsh runs them and the user's shell comes after.
+const POSIX_SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh"]);
 // Inherited from whatever launched the desk app; they'd confuse Claude (nested-session guard) or the skill (editor detection).
 const DROPPED_ENV = /^(CLAUDECODE|CLAUDE_CODE_.*|VSCODE_.*|ELECTRON_.*|TERM_PROGRAM.*|NODE_OPTIONS|CURSOR_.*)$/;
 
@@ -27,12 +31,33 @@ function parsePullUrl(url) {
   if (parts.length !== 4 || parts[2] !== "pull" || !/^\d{1,9}$/.test(parts[3])) return null;
   if (![parsed.hostname, parts[0], parts[1]].every(p => NAME_PART.test(p)) || parts[1] === "." || parts[1] === "..") return null;
   const [owner, repo, , number] = parts;
-  return { owner, repo, number: Number(number), url: `https://${parsed.host}/${owner}/${repo}/pull/${number}` };
+  return { host: parsed.host, owner, repo, number: Number(number), url: `https://${parsed.host}/${owner}/${repo}/pull/${number}` };
 }
 
+// Allowed: --verbose, --debug, and --add-dir / --fallback-model / --agent with a plain value (also as --flag=value).
 function parseExtraArgs(text) {
-  const args = String(text || "").trim().split(/\s+/).filter(Boolean);
-  return args.length <= 20 && args.every(a => EXTRA_ARG.test(a) && !FORBIDDEN_ARG.test(a)) ? args : null;
+  const tokens = String(text || "").trim().split(/\s+/).filter(Boolean);
+  if (tokens.length > 20) return null;
+  const args = [];
+  for (let i = 0; i < tokens.length; i += 1) {
+    const [flag, inline] = tokens[i].split(/=(.*)/s);
+    if (PLAIN_FLAGS.has(flag) && inline === undefined) {
+      args.push(flag);
+      continue;
+    }
+    const value = inline ?? tokens[++i];
+    if (!VALUE_FLAGS.has(flag) || !value || value.startsWith("-") || !EXTRA_VALUE.test(value)) return null;
+    args.push(flag, value);
+  }
+  return args;
+}
+
+// The projects folder must be a normal folder in your home: not hidden (e.g. ~/.claude) and not ~/Library.
+function checkReposDir(dir, home) {
+  const rel = path.relative(home, dir);
+  if (!home || !rel || rel.startsWith("..") || path.isAbsolute(rel)) return false;
+  const parts = rel.split(path.sep);
+  return parts[0] !== "Library" && !parts.some(part => part.startsWith("."));
 }
 
 // Settings come from the server; anything malformed falls back to the default.
@@ -42,10 +67,11 @@ function resolveReviewSettings(saved, home = "") {
     const value = typeof source[key] === "string" ? source[key].trim() : undefined;
     return value !== undefined && ok(value) ? value : DEFAULT_REVIEW[key];
   };
-  const reposDir = pick("repos_dir", v => /^[~/]/.test(v) && !/[\x00-\x1f\x7f]/.test(v));
+  const expand = dir => path.resolve(dir.replace(/^~(?=$|\/)/, home));
+  const reposDir = pick("repos_dir", v => /^[~/]/.test(v) && !/[\x00-\x1f\x7f]/.test(v) && checkReposDir(expand(v), home));
   return {
     skill: pick("skill", v => SKILL_NAME.test(v)),
-    reposDir: path.resolve(reposDir.replace(/^~(?=$|\/)/, home)),
+    reposDir: expand(reposDir),
     openIn: pick("open_in", v => OPEN_IN.has(v)),
     terminalApp: pick("terminal_app", v => TERMINAL_APP.test(v)),
     permissionMode: pick("permission_mode", v => PERMISSION_MODES.has(v)),
@@ -64,22 +90,29 @@ function buildClaudeArgs(pr, review, { sessionId, resume = false }) {
   return [...args, ...review.extraArgs, `/${review.skill} ${pr.url}`];
 }
 
-// A login shell (so PATH and certs match a normal terminal) runs Claude, then stays open for follow-ups.
+// A login shell (so PATH and certs match a normal terminal) runs Claude, then $0 (your shell) stays open for follow-ups.
 const SHELL_PROGRAM = 'claude "$@"; exec "$0" -il';
 // No local clone yet: clone into the projects folder first ($1 = repo URL, $2 = folder), then review from inside it.
 const CLONE_PROGRAM = 'printf "No local clone of %s yet, cloning into %s\\n\\n" "$1" "$2"; '
   + 'gh repo clone "$1" "$2" && cd -- "$2" && shift 2 && claude "$@"; exec "$0" -il';
 
-function buildShellArgs(shell, claudeArgs, clone = null) {
-  return clone
-    ? ["-ilc", CLONE_PROGRAM, shell, clone.repoUrl, clone.dir, ...claudeArgs]
-    : ["-ilc", SHELL_PROGRAM, shell, ...claudeArgs];
+function resolveProgramShell(shell) {
+  return POSIX_SHELLS.has(path.basename(shell)) ? shell : "/bin/zsh";
 }
 
-// Where a missing clone goes: <projects>/<repo>, or <projects>/<owner>-<repo> if that name is taken.
-function selectCloneDir(pr, reposDir, checkExists) {
-  const plain = path.join(reposDir, pr.repo);
-  return checkExists(plain) ? path.join(reposDir, `${pr.owner}-${pr.repo}`) : plain;
+// Returns [program to run, its args]; the user's own shell is $0 so it's what stays open afterwards.
+function buildShellCommand(shell, claudeArgs, clone = null) {
+  const args = clone
+    ? ["-ilc", CLONE_PROGRAM, shell, clone.repoUrl, clone.dir, ...claudeArgs]
+    : ["-ilc", SHELL_PROGRAM, shell, ...claudeArgs];
+  return [resolveProgramShell(shell), args];
+}
+
+// Where a missing clone goes: <projects>/<repo>, else <owner>-<repo>, else a numbered name; `checkTaken` covers in-flight clones too.
+function selectCloneDir(pr, reposDir, checkTaken) {
+  const names = [pr.repo, `${pr.owner}-${pr.repo}`, ...Array.from({ length: 98 }, (_, i) => `${pr.repo}-${i + 2}`)];
+  const dir = names.map(name => path.join(reposDir, name)).find(candidate => !checkTaken(candidate));
+  return dir || path.join(reposDir, `${pr.repo}-${Date.now()}`);
 }
 
 function buildRepoUrl(pr) {
@@ -95,11 +128,24 @@ function quoteShell(value) {
   return `'${String(value).replace(/'/g, `'\\''`)}'`;
 }
 
-// True when a git remote URL points at owner/repo, e.g. https://github.com/o/r.git or git@github.com:o/r.
-function checkRemoteMatches(remote, owner, repo) {
-  const tail = String(remote).trim().replace(/\.git$/, "").toLowerCase();
-  const want = `${owner}/${repo}`.toLowerCase();
-  return tail.endsWith(`/${want}`) || tail.endsWith(`:${want}`);
+// True when a git remote points at host/owner/repo: https://h/o/r.git, git@h:o/r, ssh://git@h:22/o/r.
+function checkRemoteMatches(remote, pr) {
+  const match = String(remote).trim().toLowerCase().replace(/\.git$/, "").replace(/\/$/, "")
+    .match(/^(?:[a-z+]+:\/\/)?(?:[^@/]+@)?([^/:]+)(?::\d+)?[:/](.+)$/);
+  if (!match) return false;
+  // GitHub's ssh-over-443 host is the same server.
+  const host = match[1] === "ssh.github.com" ? "github.com" : match[1];
+  return host === pr.host.toLowerCase() && match[2] === `${pr.owner}/${pr.repo}`.toLowerCase();
+}
+
+// PRs may only come from github.com or your Enterprise host (taken from the GraphQL endpoint in Settings).
+function checkPullHost(pr, graphqlUrl) {
+  let host = "github.com";
+  try {
+    const parsed = new URL(graphqlUrl);
+    host = parsed.hostname === "api.github.com" ? "github.com" : parsed.hostname;
+  } catch { /* default */ }
+  return pr.host.toLowerCase() === host.toLowerCase();
 }
 
 // For a separate terminal app: a self-deleting .command script.
@@ -111,12 +157,14 @@ function buildReviewScript({ pr, claudeArgs, cwd, clone = null }) {
     'rm -f -- "$0"',
     `printf '\\033]0;%s\\007' ${quoteShell(title)}`,
     `cd -- ${quoteShell(cwd)} || exit 1`,
-    `exec ${shell} ${buildShellArgs("", claudeArgs, clone).map((a, i) => (i === 2 ? shell : quoteShell(a))).join(" ")}`,
+    // A non-POSIX $SHELL (fish…) can't run the program, so zsh does and $SHELL stays open afterwards.
+    `case "\${SHELL##*/}" in sh|bash|zsh|dash|ksh) RUN=${shell} ;; *) RUN=/bin/zsh ;; esac`,
+    `exec "$RUN" ${buildShellCommand("", claudeArgs, clone)[1].map((a, i) => (i === 2 ? shell : quoteShell(a))).join(" ")}`,
     "",
   ].join("\n");
 }
 
 module.exports = {
-  DEFAULT_REVIEW, parsePullUrl, parseExtraArgs, resolveReviewSettings, buildClaudeArgs, buildShellArgs, selectCloneDir, buildRepoUrl,
-  buildPtyEnv, quoteShell, checkRemoteMatches, buildReviewScript,
+  DEFAULT_REVIEW, parsePullUrl, parseExtraArgs, checkReposDir, resolveReviewSettings, buildClaudeArgs, buildShellCommand, selectCloneDir,
+  buildRepoUrl, buildPtyEnv, quoteShell, checkRemoteMatches, checkPullHost, buildReviewScript,
 };

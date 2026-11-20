@@ -995,7 +995,7 @@ async function saveSettings() {
 /* Claude review */
 
 function getReviewSkill() {
-  return settings?.claude_review?.skill || "gp-nitin-review-pr";
+  return settings?.claude_review?.skill || "code-review";
 }
 
 function flashButton(button, label, tip) {

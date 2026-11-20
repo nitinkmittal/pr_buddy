@@ -205,7 +205,7 @@
         <legend>Review with Claude</legend>
         <p class="hint">The <strong>Review with Claude</strong> button runs <code>claude [options] "/SKILL PR-link"</code> inside your clone of the repo when it's at <code>PROJECTS/repo-name</code>. Needs the desk app; in a browser it copies the command.</p>
         <div class="two-col">
-          <label>Skill<input name="claude_review.skill" required pattern="/?[A-Za-z0-9][\w:.\-]{0,99}" placeholder="gp-nitin-review-pr"></label>
+          <label>Skill<input name="claude_review.skill" required pattern="/?[A-Za-z0-9][\w:.\-]{0,99}" placeholder="code-review"></label>
           <label>Projects folder<input name="claude_review.repos_dir" required pattern="[~/].*" placeholder="~/Projects"></label>
           <label>Open reviews in<select name="claude_review.open_in">
             <option value="panel">Panel inside PR Buddy</option>
