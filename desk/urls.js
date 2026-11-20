@@ -34,4 +34,10 @@ function getGithubPageKey(url, hosts) {
   return `https://${parsed.host}${parsed.pathname.replace(/\/+$/, "")}${parsed.search}`.toLowerCase();
 }
 
-module.exports = { parseUrl, checkSameOrigin, checkWebUrl, resolveGithubHosts, getGithubPageKey };
+// "Fix login by someone · Pull Request #370 · org/repo" -> "#370 Fix login".
+function buildTabTitle(title) {
+  const match = String(title || "").match(/^(.*?)(?: by \S+)? · (?:Pull Request|Issue) #(\d+) · /);
+  return match ? `#${match[2]} ${match[1]}` : String(title || "GitHub").replace(/ · GitHub$/, "");
+}
+
+module.exports = { parseUrl, checkSameOrigin, checkWebUrl, resolveGithubHosts, getGithubPageKey, buildTabTitle };

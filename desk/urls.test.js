@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert");
-const { checkSameOrigin, checkWebUrl, getGithubPageKey, resolveGithubHosts } = require("./urls");
+const { buildTabTitle, checkSameOrigin, checkWebUrl, getGithubPageKey, resolveGithubHosts } = require("./urls");
 
 const ORIGIN = "http://localhost:8787";
 
@@ -45,4 +45,11 @@ test("a PR's pages share one in-app window; other GitHub pages get their own; ot
     "https://github.com.evil.example/o/r/pull/1", "javascript:alert(1)", ""]) {
     assert.strictEqual(getGithubPageKey(url, hosts), null, url);
   }
+});
+
+test("tab titles lead with the PR number and drop GitHub's suffixes", () => {
+  assert.strictEqual(buildTabTitle("feat: prices by RishikaReddyV · Pull Request #370 · global-partners/pds"), "#370 feat: prices");
+  assert.strictEqual(buildTabTitle("Fix login · Issue #3 · o/r"), "#3 Fix login");
+  assert.strictEqual(buildTabTitle("Pull requests · GitHub"), "Pull requests");
+  assert.strictEqual(buildTabTitle(""), "GitHub");
 });

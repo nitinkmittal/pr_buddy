@@ -75,17 +75,21 @@ Alerts keep coming while the bot is hidden. Opening the dashboard again brings t
 duplicate tabs. `./start.sh` opens this window
 (with `--no-desk`, it opens the dashboard in Chrome instead).
 
-### GitHub inside PR Buddy
+### One window, with tabs
 
-PR links (from the dashboard, the bot's bubble, notifications and Claude's output in the review panel) open GitHub
-**inside PR Buddy**, as native macOS tabs in one GitHub window:
+The dashboard window works like a browser. Its title bar is a tab strip: **Dashboard** is always the first tab (with a
+badge for PRs that need you), and PR links (from the dashboard, the bot's bubble, notifications and Claude's output in
+the terminal panel) open GitHub **in a tab next to it**.
 
 - **One tab per PR.** Opening a PR that already has a tab switches to it without reloading, so your place and any
   half-written comment stay put. A link to a specific part (*Files changed*, a comment) loads it in that same tab.
-- **Sign in once.** The first time, sign in to GitHub in that window (single sign-on works). PR Buddy keeps its own
-  GitHub login, separate from your browser's, saved like a browser does.
-- **Browser keys:** **⌘[** / **⌘]** back and forward, **⌘R** reload, **⌘W** close the tab, **⇧⌘O** open the page in your
-  browser. The tab bar's **+** opens GitHub's home page.
+- **The terminal panel stays docked under every tab**, so you can read the PR on GitHub while Claude reviews it.
+- **Sign in once.** The first time, sign in to GitHub in a tab (single sign-on works). PR Buddy keeps its own GitHub
+  login, separate from your browser's, saved like a browser does.
+- **Keys:** **⌘1** dashboard, **⌘2…⌘9** other tabs, **⌃Tab** / **⌃⇧Tab** next and previous, **⌘W** close the tab,
+  **⌘[** / **⌘]** back and forward, **⌘R** reload, **⇧⌘O** open the page in your browser. Middle-click closes a tab.
+  Back, forward, reload and *open in browser* are also buttons at the right of the strip, and right-click on a GitHub
+  page offers copy/paste, *Open Link in New Tab* and *Open Link in Browser*.
 - Links to other sites open in your browser. GitHub pages get no access to PR Buddy or your Mac, only the clipboard
   (for GitHub's copy buttons).
 - Prefer your browser? Untick **View → Open GitHub Links in PR Buddy**.

@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; img-src file: data:">
+  <title>PR Buddy</title>
+  <link rel="stylesheet" href="tabs.css">
+</head>
+<body>
+  <nav id="tabs" class="tabs" role="tablist" aria-label="Pages"></nav>
+  <div id="nav" class="nav" hidden>
+    <button data-nav="back" title="Back (⌘[)" aria-label="Back"><svg viewBox="0 0 16 16"><path d="M10.354 3.354 9.646 2.646 4.293 8l5.353 5.354.708-.708L5.707 8z"/></svg></button>
+    <button data-nav="forward" title="Forward (⌘])" aria-label="Forward"><svg viewBox="0 0 16 16"><path d="M5.646 12.646l.708.708L11.707 8 6.354 2.646l-.708.708L10.293 8z"/></svg></button>
+    <button data-nav="reload" title="Reload (⌘R)" aria-label="Reload"><svg viewBox="0 0 16 16"><path d="M13.45 5.17A6 6 0 1 0 14 8h-1a5 5 0 1 1-.84-2.78L10 5.5V6.5h4v-4h-1v2.04l.45.63z"/></svg></button>
+    <button data-nav="browser" title="Open in Browser (⇧⌘O)" aria-label="Open in browser"><svg viewBox="0 0 16 16"><path d="M9 2h5v5h-1V3.7L7.35 9.35l-.7-.7L12.3 3H9V2zM3 4h4v1H3v8h8V9h1v4l-1 1H3l-1-1V5l1-1z"/></svg></button>
+  </div>
+  <script src="tabs.js"></script>
+</body>
+</html>

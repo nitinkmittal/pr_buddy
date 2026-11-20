@@ -1,12 +1,12 @@
 // PR Buddy desk bot: a frameless, transparent, always-on-top window showing the bot from the Docker server.
-const { app, BrowserWindow, ipcMain, Menu, Notification, net, screen, session, shell } = require("electron");
+const { app, BrowserWindow, WebContentsView, ipcMain, Menu, Notification, net, screen, session, shell } = require("electron");
 const { execFile } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { checkSameOrigin, checkWebUrl, parseUrl, resolveGithubHosts } = require("./urls");
-const { createGithubWindows } = require("./github-windows");
+const { checkSameOrigin, checkWebUrl, getGithubPageKey, parseUrl, resolveGithubHosts } = require("./urls");
+const { createBrowserTabs } = require("./browser-tabs");
 const {
   buildClaudeArgs, buildPtyEnv, buildRepoUrl, buildReviewScript, buildShellCommand, checkPullHost, checkRemoteMatches, parsePullUrl,
   resolveReviewSettings, selectCloneDir,
@@ -33,7 +33,9 @@ const BOT_CHECK_INTERVAL_MS = 5000;
 const SETTINGS_TIMEOUT_MS = 5000;
 
 let win = null;
+// The main window (tab strip in its title bar) and the dashboard page, its first tab.
 let dashboard = null;
+let dashboardPage = null;
 let level = "icon";
 let side = "left"; // which side of the bot the update bubble opens on
 let drag = null;
@@ -52,7 +54,12 @@ const sessionStore = createSessionStore(
 const getPositionFile = () => path.join(app.getPath("userData"), "position.json");
 const getPrefsFile = () => path.join(app.getPath("userData"), "prefs.json");
 let githubHosts = resolveGithubHosts();
-const githubWindows = createGithubWindows({ getHosts: () => githubHosts, openExternal: url => openExternalSafely(url) });
+const browserTabs = createBrowserTabs({
+  getHosts: () => githubHosts,
+  openExternal: url => openExternalSafely(url),
+  getPanelHeight: () => reviewPanel.getStatus().height,
+  raisePanel: () => reviewPanel.raise(),
+});
 
 function readPrefs() {
   try {
@@ -68,8 +75,10 @@ function savePrefs(changes) {
 
 // GitHub pages open in PR Buddy's own tabs (unless turned off in the View menu); other links in the browser.
 function openLink(url) {
-  if (readPrefs().githubInApp && githubWindows.openPage(url)) {
-    app.focus({ steal: true });
+  if (readPrefs().githubInApp && getGithubPageKey(url, githubHosts)) {
+    if (!dashboard) createMainWindow(SERVER);
+    browserTabs.openPage(url);
+    bringMainWindowForward();
     return;
   }
   openExternalSafely(url);
@@ -157,35 +166,48 @@ function showOffline() {
   setTimeout(loadBuddy, RETRY_MS);
 }
 
-// One dashboard window, reused: opening it again just brings it forward on the requested tab.
-function openDashboard(requested = SERVER) {
-  const url = checkServerUrl(requested) ? requested : SERVER;
-  const tab = parseUrl(url).searchParams.get("tab");
-  if (dashboard) {
-    if (DASHBOARD_TABS.has(tab)) dashboard.webContents.executeJavaScript(`window.selectTab && selectTab("${tab}")`).catch(() => {});
-  } else {
-    dashboard = new BrowserWindow({
-      ...DASHBOARD_SIZE, minWidth: 720, minHeight: 480, title: "PR Buddy", show: false,
-      webPreferences: { contextIsolation: true, sandbox: true, preload: path.join(__dirname, "dashboard-preload.js") },
-    });
-    lockToServer(dashboard.webContents);
-    reviewPanel.attach(dashboard);
-    // Closing hides instead while reviews run, so their terminals survive (but never blocks quitting or logout).
-    dashboard.on("close", event => {
-      if (quitting || !reviewPanel.hasRunningSessions()) return;
-      event.preventDefault();
-      dashboard.hide();
-    });
-    dashboard.once("ready-to-show", () => dashboard.show());
-    // Events are only a trigger: macOS sends spurious ones, so the bot's visibility is recomputed from real state.
-    for (const event of ["show", "hide", "minimize", "restore", "focus", "blur"]) dashboard.on(event, scheduleBotSync);
-    dashboard.on("closed", () => { dashboard = null; scheduleBotSync(); });
-    dashboard.loadURL(url);
-  }
+function createMainWindow(url) {
+  dashboard = new BrowserWindow({
+    ...DASHBOARD_SIZE, minWidth: 720, minHeight: 480, title: "PR Buddy", show: false,
+    // The tab strip takes the title bar's place, beside the traffic lights.
+    titleBarStyle: "hiddenInset", trafficLightPosition: { x: 14, y: 13 },
+    webPreferences: { contextIsolation: true, sandbox: true, preload: path.join(__dirname, "tabs", "preload.js") },
+  });
+  const view = new WebContentsView({
+    webPreferences: { contextIsolation: true, sandbox: true, preload: path.join(__dirname, "dashboard-preload.js") },
+  });
+  dashboardPage = view.webContents;
+  lockToServer(dashboardPage);
+  browserTabs.attach(dashboard, view);
+  reviewPanel.attach(dashboard, { page: dashboardPage, focusPage: () => browserTabs.focusActive() });
+  // Closing hides instead while reviews run, so their terminals survive (but never blocks quitting or logout).
+  dashboard.on("close", event => {
+    if (quitting || !reviewPanel.hasRunningSessions()) return;
+    event.preventDefault();
+    dashboard.hide();
+  });
+  dashboard.once("ready-to-show", () => dashboard.show());
+  // Events are only a trigger: macOS sends spurious ones, so the bot's visibility is recomputed from real state.
+  for (const event of ["show", "hide", "minimize", "restore", "focus", "blur"]) dashboard.on(event, scheduleBotSync);
+  dashboard.on("closed", () => { dashboard = null; dashboardPage = null; scheduleBotSync(); });
+  dashboardPage.loadURL(url);
+}
+
+function bringMainWindowForward() {
   if (dashboard.isMinimized()) dashboard.restore();
   dashboard.show();
   app.focus({ steal: true });
   dashboard.focus();
+}
+
+// One window, reused: opening the dashboard again brings it forward on its tab (and the requested dashboard tab).
+function openDashboard(requested = SERVER) {
+  const url = checkServerUrl(requested) ? requested : SERVER;
+  const tab = parseUrl(url).searchParams.get("tab");
+  if (!dashboard) createMainWindow(url);
+  else if (DASHBOARD_TABS.has(tab)) dashboardPage.executeJavaScript(`window.selectTab && selectTab("${tab}")`).catch(() => {});
+  browserTabs.showDashboard();
+  bringMainWindowForward();
 }
 
 // The bot and the dashboard take turns: the bot hides only while the dashboard is in front and focused.
@@ -265,7 +287,8 @@ async function resolveReviewFolder(pr, reposDir) {
 }
 
 function sendPanelStatus(status) {
-  if (dashboard && !dashboard.isDestroyed()) dashboard.webContents.send("review-panel", status);
+  if (dashboardPage && !dashboardPage.isDestroyed()) dashboardPage.send("review-panel", status);
+  browserTabs.layout();
 }
 
 function resolveLoginShell() {
@@ -338,27 +361,11 @@ async function runClaudeReview(url, { fresh = false, run = true } = {}) {
   return { ok: true, mode: "panel", existing, ...details };
 }
 
-function goHistory(step) {
-  const history = githubWindows.getFocused()?.webContents.navigationHistory;
-  if (step < 0 && history?.canGoBack()) history.goBack();
-  if (step > 0 && history?.canGoForward()) history.goForward();
-}
-
-function openFocusedInBrowser() {
-  const win = githubWindows.getFocused();
-  if (win) openExternalSafely(win.webContents.getURL());
-}
-
-// A plain shell in the projects folder, as a tab in the panel (VS Code's ⌃⇧`).
-async function openTerminal() {
-  if (!dashboard) openDashboard();
-  const { reposDir } = await getReviewSettings();
-  const cwd = fs.existsSync(reposDir) ? reposDir : os.homedir();
-  terminalCount += 1;
-  reviewPanel.startSession({
-    key: `terminal:${terminalCount}`, title: terminalCount > 1 ? `Terminal ${terminalCount}` : "Terminal", kind: "terminal",
-    tip: `Your shell in ${cwd}`, file: resolveLoginShell(), args: ["-il"], cwd, env: buildPtyEnv(process.env),
-  });
+// ⌘W closes a GitHub tab; on the dashboard tab it closes the window.
+function closeTabOrWindow() {
+  const win = BrowserWindow.getFocusedWindow();
+  if (win === dashboard && browserTabs.closeActive()) return;
+  win?.close();
 }
 
 function checkNow() {
@@ -467,7 +474,7 @@ if (!app.requestSingleInstanceLock()) {
   app.setName("PR Buddy");
   ipcMain.on("buddy", handleMessage);
   // Only the dashboard window's own page may ask for these.
-  const checkDashboardSender = event => event.sender === dashboard?.webContents && checkServerUrl(event.senderFrame?.url);
+  const checkDashboardSender = event => Boolean(dashboardPage) && event.sender === dashboardPage && checkServerUrl(event.senderFrame?.url);
   ipcMain.on("dashboard", (event, message) => {
     if (!checkDashboardSender(event)) return;
     if (message?.type === "show-bot") minimizeDashboard();
@@ -497,16 +504,21 @@ if (!app.requestSingleInstanceLock()) {
         { type: "separator" },
         { label: "Quit PR Buddy", accelerator: "CmdOrCtrl+Q", click: stopServerAndExit },
       ] },
-      { label: "File", submenu: [{ role: "close" }] },
+      { label: "File", submenu: [{ label: "Close Tab", accelerator: "CmdOrCtrl+W", click: closeTabOrWindow }] },
       { role: "editMenu" },
       { label: "View", submenu: [
         { label: "Show or Minimize Terminal Panel", accelerator: "Ctrl+`", click: () => reviewPanel.toggle() },
         { label: "New Terminal", accelerator: "Ctrl+Shift+`", click: () => openTerminal() },
         { type: "separator" },
-        { role: "reload" },
-        { label: "Back", accelerator: "CmdOrCtrl+[", click: () => goHistory(-1) },
-        { label: "Forward", accelerator: "CmdOrCtrl+]", click: () => goHistory(1) },
-        { label: "Open Page in Browser", accelerator: "CmdOrCtrl+Shift+O", click: openFocusedInBrowser },
+        { label: "Reload Page", accelerator: "CmdOrCtrl+R", click: () => browserTabs.navigate("reload") },
+        { label: "Back", accelerator: "CmdOrCtrl+[", click: () => browserTabs.navigate("back") },
+        { label: "Forward", accelerator: "CmdOrCtrl+]", click: () => browserTabs.navigate("forward") },
+        { label: "Open Page in Browser", accelerator: "CmdOrCtrl+Shift+O", click: () => browserTabs.navigate("browser") },
+        { type: "separator" },
+        { label: "Show Dashboard", accelerator: "CmdOrCtrl+1", click: () => openDashboard() },
+        { label: "Next Tab", accelerator: "Ctrl+Tab", click: () => browserTabs.cycle(1) },
+        { label: "Previous Tab", accelerator: "Ctrl+Shift+Tab", click: () => browserTabs.cycle(-1) },
+        ...[2, 3, 4, 5, 6, 7, 8, 9].map(n => ({ label: `Tab ${n}`, accelerator: `CmdOrCtrl+${n}`, visible: false, click: () => browserTabs.selectIndex(n - 1) })),
         { type: "separator" },
         { label: "Open GitHub Links in PR Buddy", type: "checkbox", checked: readPrefs().githubInApp,
           click: item => savePrefs({ githubInApp: item.checked }) },

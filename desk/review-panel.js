@@ -15,6 +15,7 @@ const MAX_BUFFER_CHARS = 2_000_000;
 function createReviewPanel({ onChange, onOpenLink, onNewTerminal }) {
   const sessions = new Map();
   let host = null;
+  let focusPage = () => {};
   let view = null;
   let ready = false;
   // "hidden" (no reviews), "collapsed" (tab bar only) or "open".
@@ -74,12 +75,14 @@ function createReviewPanel({ onChange, onOpenLink, onNewTerminal }) {
     host.contentView.addChildView(view);
   }
 
-  function attach(win) {
+  // page: the dashboard, told the panel's height so it can pad itself; focusPage: where focus goes when the panel hides.
+  function attach(win, { page, focusPage: focus }) {
     host = win;
     view = null;
     ready = false;
+    focusPage = focus;
     for (const event of ["resize", "maximize", "unmaximize", "enter-full-screen", "leave-full-screen"]) win.on(event, updateLayout);
-    win.webContents.on("did-finish-load", () => onChange(getStatus()));
+    page.on("did-finish-load", () => onChange(getStatus()));
     // The view's renderer outlives the window unless closed explicitly.
     win.on("closed", () => { view?.webContents.close(); host = null; view = null; ready = false; });
   }
@@ -96,7 +99,12 @@ function createReviewPanel({ onChange, onOpenLink, onNewTerminal }) {
     if (!host) return;
     mode = sessions.size ? "collapsed" : "hidden";
     updateLayout();
-    host.webContents.focus();
+    focusPage();
+  }
+
+  // New pages are added on top; keep the panel above them.
+  function raise() {
+    if (host && view) host.contentView.addChildView(view);
   }
 
   // Like VS Code's ⌃`: with nothing open yet, it opens a terminal.
@@ -207,7 +215,7 @@ function createReviewPanel({ onChange, onOpenLink, onNewTerminal }) {
   });
 
   const hasRunningSessions = () => [...sessions.values()].some(session => session.running);
-  return { attach, startSession, showSession, toggle, getStatus, killAll, hasRunningSessions };
+  return { attach, raise, startSession, showSession, toggle, getStatus, killAll, hasRunningSessions };
 }
 
 module.exports = { createReviewPanel };

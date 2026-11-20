@@ -1,0 +1,41 @@
+/* The tab strip in PR Buddy's title bar; follows the Mac's light or dark appearance. */
+* { box-sizing: border-box; }
+:root {
+  --bar: #e8eaee; --tab: #ffffff; --text: #1f2328; --muted: #59636e; --hover: #00000012; --border: #d1d5db; --badge: #cf222e;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bar: #16181d; --tab: #24272e; --text: #e6e8eb; --muted: #9198a1; --hover: #ffffff14; --border: #30343c; --badge: #e5534b; }
+}
+html, body { margin: 0; height: 40px; overflow: hidden; }
+body {
+  display: flex; align-items: flex-end; gap: 8px; padding: 0 8px 0 84px; background: var(--bar); color: var(--text);
+  font: 12.5px/1 -apple-system, system-ui, sans-serif; border-bottom: 1px solid var(--border);
+  -webkit-user-select: none; user-select: none; -webkit-app-region: drag;
+}
+body.fullscreen { padding-left: 10px; }
+button { font: inherit; color: inherit; background: none; border: none; cursor: default; -webkit-app-region: no-drag; }
+svg { width: 16px; height: 16px; fill: currentColor; flex: none; }
+
+.tabs { display: flex; align-items: flex-end; gap: 2px; flex: 1; min-width: 0; height: 100%; padding-top: 6px; }
+.tab {
+  position: relative; display: flex; align-items: center; gap: 7px; height: 100%; min-width: 0; flex: 0 1 220px;
+  padding: 0 6px 0 12px; border-radius: 9px 9px 0 0; color: var(--muted);
+}
+.tab:hover { background: var(--hover); color: var(--text); }
+.tab[aria-selected="true"] { background: var(--tab); color: var(--text); box-shadow: 0 0 0 1px var(--border); clip-path: inset(-1px -1px 0 -1px); }
+.tab.dashboard { flex: 0 0 auto; padding-right: 12px; font-weight: 600; }
+.tab .icon { width: 16px; height: 16px; flex: none; }
+.tab .name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tab .badge { min-width: 18px; padding: 2px 5px; border-radius: 9px; background: var(--badge); color: #fff; font-size: 11px; font-weight: 600; text-align: center; }
+.tab .x { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 5px; visibility: hidden; flex: none; }
+.tab .x svg { width: 14px; height: 14px; }
+.tab:hover .x, .tab[aria-selected="true"] .x { visibility: visible; }
+.tab .x:hover { background: var(--hover); }
+.spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--muted); animation: spin .8s linear infinite; flex: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.nav { display: flex; align-items: center; gap: 2px; align-self: center; }
+.nav[hidden] { display: none; }
+.nav button { display: grid; place-items: center; width: 28px; height: 26px; border-radius: 6px; color: var(--muted); }
+.nav button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.nav button:disabled { opacity: .35; }
