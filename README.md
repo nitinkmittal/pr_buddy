@@ -162,7 +162,6 @@ Each row in *Others' PRs* has a line of Claude actions:
 | Row shows | What it does |
 | --- | --- |
 | **Review with Claude** | Starts a new session that runs your review skill. Posts the "started reviewing" comment first. |
-| **Open Claude** | Opens Claude in the PR's repo folder without reviewing and posts nothing on GitHub. Use it to look around or ask questions first. |
 | **Re-review** | Resumes the PR's earlier session and runs the skill again. |
 | **Open review** | Resumes the earlier session without running anything, to read or continue the conversation. |
 | **New review** | Starts over in a new session and runs the skill. |

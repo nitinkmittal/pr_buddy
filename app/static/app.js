@@ -458,8 +458,7 @@ function renderClaudeLine(pr) {
   if (!dashboardBridge) return line(renderClaim(pr) + primary("Review with Claude", "Copy the Claude command for this PR"));
   const canOpen = Boolean(dashboardBridge.openClaude);
   if (!resumableReviews.has(pr.url)) {
-    return line(renderClaim(pr) + primary("Review with Claude", "Start a Claude review of this PR")
-      + (canOpen ? action("Open Claude", "Open Claude in this PR's repo folder without starting a review (posts nothing on GitHub)", 'data-open="1"') : ""));
+    return line(renderClaim(pr) + primary("Review with Claude", "Start a Claude review of this PR"));
   }
   return line(renderClaim(pr) + primary("Re-review", "Resume your earlier Claude session for this PR and review it again")
     + (canOpen ? action("Open review", "Open your earlier Claude session for this PR without reviewing again", 'data-open="1"') : "")
