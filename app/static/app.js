@@ -46,8 +46,10 @@ const DATE_RANGE_LABELS = { 1: "in the last 24 hours", 7: "in the last 7 days", 
 const STATUS_FILTER_LABELS = { needs_me: "Needs me", waiting_review: "Awaiting review", approved: "Ready to merge", trouble: "Needs fixing", draft: "Draft" };
 const DEFAULT_FILTERS = {
   search: "", repos: [], authors: [], dateField: "updated_at", dateRange: "any",
-  from: "", to: "", status: "all", hideBots: false, sort: "updated_desc",
+  from: "", to: "", status: "all", hideBots: false, sort: "updated_desc", who: "needs_me",
 };
+// The old "To review" and "Reviewed" tabs are now one; links and saved state may still use their names.
+const OLD_TABS = { review: "needs_me", reviewed: "waiting" };
 // The server only accepts changes that carry this header.
 const CHANGE_HEADERS = { "Content-Type": "application/json", "X-PR-Buddy": "1" };
 
@@ -124,10 +126,12 @@ function countAttention(s) {
 /* Persisted UI state (per browser) */
 
 function loadUiState() {
-  const fresh = { tab: "review", filters: {}, expanded: {} };
+  const fresh = { tab: "others", filters: {}, expanded: {} };
   try {
-    const saved = JSON.parse(localStorage.getItem(UI_KEY) || "{}");
-    return { ...fresh, ...saved };
+    const saved = { ...fresh, ...JSON.parse(localStorage.getItem(UI_KEY) || "{}") };
+    if (OLD_TABS[saved.tab]) saved.tab = "others";
+    saved.filters.others ||= saved.filters.review;
+    return saved;
   } catch { return fresh; }
 }
 
@@ -148,15 +152,50 @@ function updateFilters(patch) {
 
 /* Filtering */
 
-// Tabs listing other people's PRs (as opposed to mine or the activity log).
+// The tab listing other people's PRs (as opposed to mine or the activity log).
 function checkReviewerTab(tab) {
-  return tab === "review" || tab === "reviewed";
+  return tab === "others";
+}
+
+// Other people's PRs: those waiting on my review plus those I've already reviewed.
+function getOthersPrs() {
+  if (!state) return [];
+  const requested = state.to_review.map(pr => ({ ...pr, requested: true }));
+  const ids = new Set(requested.map(pr => pr.id));
+  return [...requested, ...(state.reviewed || []).filter(pr => !ids.has(pr.id)).map(pr => ({ ...pr, requested: false }))];
+}
+
+// Where I stand on someone else's PR, from my latest review and the conversations I started.
+function describeMyReview(pr) {
+  const me = state?.viewer?.login;
+  const review = (pr.reviews || []).find(r => r.author === me);
+  const mine = (pr.threads || []).filter(t => t.by === me);
+  const open = mine.filter(t => !t.resolved);
+  const counts = {
+    resolved: mine.length - open.length,
+    replied: open.filter(t => t.last_by === pr.author).length,
+    // Code under the comment changed: often fixed without a reply or "resolve".
+    changed: open.filter(t => t.last_by !== pr.author && t.outdated).length,
+  };
+  counts.waiting = open.length - counts.replied - counts.changed;
+  const newCommits = Boolean(review?.commit && pr.head_sha && review.commit !== pr.head_sha);
+  let stage = "waiting";
+  if (pr.requested) stage = review ? "rereview" : "requested";
+  else if (counts.replied) stage = "replied";
+  else if (review?.state === "APPROVED") stage = "approved";
+  return { review, total: mine.length, counts, newCommits, stage, needsMe: pr.requested || counts.replied > 0 };
+}
+
+function checkWhoMatch(info, who) {
+  if (who === "needs_me") return info.needsMe;
+  if (who === "waiting") return !info.needsMe && info.stage !== "approved";
+  if (who === "approved") return !info.needsMe && info.stage === "approved";
+  return true;
 }
 
 function getTabItems(tab) {
   if (!state) return [];
-  if (tab === "review") return state.to_review;
-  if (tab === "reviewed") return state.reviewed || [];
+  if (tab === "others") return getOthersPrs();
   if (tab === "mine") return state.mine;
   return state.events.map(e => ({ ...e.pr, event: e, created_at: e.at, updated_at: e.at, is_bot: false }));
 }
@@ -191,6 +230,7 @@ function checkItemMatch(item, f, tab, skip) {
   if (skip !== "authors" && f.authors.length && !f.authors.includes(item.author)) return false;
   if (checkReviewerTab(tab) && f.hideBots && item.is_bot) return false;
   if (!checkDateMatch(tab === "activity" ? item.created_at : item[f.dateField], f)) return false;
+  if (tab === "others" && skip !== "who" && !checkWhoMatch(describeMyReview(item), f.who)) return false;
   return tab !== "mine" || checkStatusMatch(item, f.status);
 }
 
@@ -356,10 +396,11 @@ function renderPrRow(pr, kind) {
   if (kind !== "mine") meta.push(renderReviewButton(pr));
   const reviews = summarizeReviews(pr);
   const checks = summarizeChecks(pr);
+  const you = kind === "others" ? renderMyReview(pr) : "";
   return `<li class="pr-row">
     <img class="avatar" src="${escapeHtml(getSafeUrl(pr.author_avatar))}" alt="" loading="lazy">
     <div><a class="pr-title" href="${escapeHtml(getSafeUrl(pr.url))}" target="_blank" rel="noopener" title="${escapeHtml(pr.title)}"><span class="pr-title-text">${escapeHtml(pr.title)}</span><span class="num">#${escapeHtml(pr.number)}</span></a>
-      <div class="pr-meta">${meta.join("")}</div></div>
+      <div class="pr-meta">${meta.join("")}</div>${you}</div>
     <div class="pr-status">
       <span class="cell cell-reviews" title="${escapeHtml(reviews[3])}">
         <span class="cell-line">${renderStatus(reviews)}${renderReviewerAvatars(pr)}</span>${renderReviewerNames(pr)}</span>
@@ -373,8 +414,17 @@ const CLAUDE_MARK = '<svg class="claude-mark" viewBox="0 0 100 100" aria-hidden=
 
 // PR URLs whose earlier Claude session can be resumed (desk app only).
 let resumableReviews = new Set();
+// PR URL -> true while its review tab is open and Claude is running in it.
+let panelSessions = new Map();
+// PR URL -> label shown while a review is starting, so a re-render can't reset the button mid-start.
+const startingReviews = new Map();
 
 function renderReviewButton(pr) {
+  const starting = startingReviews.get(pr.url);
+  if (starting) return `<button type="button" class="claude-review" disabled>${CLAUDE_MARK}<span>${escapeHtml(starting)}</span></button>`;
+  if (panelSessions.get(pr.url)) {
+    return `<button type="button" class="claude-review running" data-show-review="${escapeHtml(getSafeUrl(pr.url))}" title="Bring this PR's review tab forward">${CLAUDE_MARK}<span>Show review</span></button>`;
+  }
   const claimed = getActiveClaims(pr).others.length > 0;
   const data = `data-review-url="${escapeHtml(getSafeUrl(pr.url))}" data-pr-id="${escapeHtml(pr.id)}" data-claimed="${claimed ? 1 : 0}"`;
   const cls = `claude-review${claimed ? " claimed" : ""}`;
@@ -392,6 +442,33 @@ async function refreshResumableReviews() {
   const changed = urls.length !== resumableReviews.size || urls.some(url => !resumableReviews.has(url));
   resumableReviews = new Set(urls);
   if (changed) renderWorkspace();
+}
+
+const STAGES = {
+  requested: ["warn", "👀", "Review requested"],
+  rereview: ["warn", "↻", "Re-review requested"],
+  replied: ["warn", "💬", "Author replied to you"],
+  approved: ["ok", "✓", "You approved"],
+  waiting: ["muted", "◷", "Waiting on author"],
+};
+
+// "Re-review requested · your 6 comments: 3 resolved, 2 replied, 1 no reply · new commits since your review"
+function renderMyReview(pr) {
+  const info = describeMyReview(pr);
+  const [tone, icon, label] = STAGES[info.stage];
+  const team = pr.requested && !(pr.pending_reviewers || []).includes(state?.viewer?.login);
+  const parts = [`<span class="st st-${tone}"><i aria-hidden="true">${icon}</i>${label}${team ? " (team)" : ""}</span>`];
+  if (info.total) {
+    const c = info.counts;
+    const bits = [[c.resolved, "resolved", "ok"], [c.replied, "replied", "warn"], [c.changed, "code changed", "info"], [c.waiting, "no reply", "muted"]]
+      .filter(([n]) => n).map(([n, word, t]) => `<span class="st-${t}">${n} ${word}</span>`);
+    const tip = "Conversations you started. “Code changed” means the lines you commented on were edited, often a fix that wasn't marked resolved.";
+    parts.push(`<span title="${tip}">your ${info.total} comment${info.total > 1 ? "s" : ""}: ${bits.join(", ")}</span>`);
+  } else if (info.review) {
+    parts.push(`<span>you ${REVIEW_VERBS[info.review.state] || "reviewed"}</span>`);
+  }
+  if (info.newCommits) parts.push(`<span class="st-info" title="The PR has commits newer than the one you reviewed">new commits since your review</span>`);
+  return `<div class="you-line">${parts.join('<span class="sep">·</span>')}</div>`;
 }
 
 const PR_LIST_HEADER = `<li class="pr-head" aria-hidden="true"><span></span><span></span>
@@ -505,13 +582,15 @@ function removeFilter(key) {
 
 function renderEmptyState(total) {
   const messages = {
-    review: ["Your review queue is empty", "New review requests will show up here, and the bot will tell you."],
-    reviewed: ["Nothing you've reviewed is still open", "PRs you review move here until they're merged, closed or need you again."],
+    needs_me: ["Nothing needs you", "Review requests, re-requests and replies to your comments show up here, and the bot will tell you."],
+    waiting: ["Nothing is waiting on an author", "PRs you've reviewed sit here until the author re-requests you, replies, or it's merged."],
+    approved: ["No open PRs you've approved", "PRs you approve stay here until they're merged or need you again."],
+    all: ["No open PRs from others", "PRs you're asked to review, or have reviewed, show up here."],
     mine: ["You have no open PRs", "PRs you open will show up here with their review and CI status."],
     activity: ["No activity yet", "Approvals, comments, CI results and new requests get logged here as they happen."],
   };
   if (total) return `<li class="empty"><strong>No matches</strong>Nothing matches these filters. <button class="link" data-action="clear-filters">Clear filters</button></li>`;
-  const [title, body] = messages[ui.tab];
+  const [title, body] = messages[ui.tab === "others" ? getFilters().who : ui.tab];
   return `<li class="empty"><strong>${title}</strong>${body}</li>`;
 }
 
@@ -523,9 +602,12 @@ function renderWorkspace() {
   const matches = sortItems(all.filter(item => checkItemMatch(item, f, tab)), tab === "activity" ? "updated_desc" : f.sort);
 
   document.querySelectorAll("[data-tab]").forEach(btn => btn.setAttribute("aria-selected", String(btn.dataset.tab === tab)));
-  findEl("#tab-count-review").textContent = state.to_review.length;
+  const others = getOthersPrs();
+  const needsMe = others.filter(pr => describeMyReview(pr).needsMe).length;
+  findEl("#tab-count-others").textContent = needsMe;
+  findEl("#tab-others").title = `${needsMe} need you, of ${others.length} open PRs from others`;
   findEl("#tab-count-mine").textContent = state.mine.length;
-  findEl("#tab-count-reviewed").textContent = (state.reviewed || []).length;
+  renderWhoFilter(f, others.filter(item => checkItemMatch(item, f, tab, "who")));
   findEl("#tab-count-activity").textContent = state.events.length;
 
   syncFilterControls(f);
@@ -550,6 +632,17 @@ function renderWorkspace() {
   target.innerHTML = matches.length
     ? header + matches.map(item => (tab === "activity" ? renderActivityRow(item) : renderPrRow(item, tab))).join("")
     : renderEmptyState(all.length);
+}
+
+function renderWhoFilter(f, items) {
+  const box = findEl("#f-who");
+  box.hidden = ui.tab !== "others";
+  if (box.hidden) return;
+  const infos = items.map(describeMyReview);
+  box.querySelectorAll("[data-who]").forEach(btn => {
+    btn.setAttribute("aria-checked", String(btn.dataset.who === f.who));
+    btn.querySelector(".n").textContent = infos.filter(info => checkWhoMatch(info, btn.dataset.who)).length;
+  });
 }
 
 /* Rendering: bot, header */
@@ -787,7 +880,7 @@ function handleFloatingClick(e) {
     // Each badge opens its own tab; the bot itself keeps whatever tab the dashboard was on.
     if (e.target.closest("a")) return;
     e.preventDefault();
-    if (e.target.closest("#bot-badge")) openDashboard("review");
+    if (e.target.closest("#bot-badge")) openDashboard("others");
     else if (e.target.closest("#bot-badge-mine")) openDashboard("mine");
     else openDashboard();
     return;
@@ -996,17 +1089,32 @@ function fillClaudeForm(review) {
     if (field.type === "checkbox") field.checked = value;
     else field.value = value;
   }
+  // Known aliases pick from the list; anything else is a full model name typed under "Other".
+  const picker = findEl("#model-picker");
+  const known = [...picker.options].some(o => o.value === review.model && o.value !== "custom");
+  picker.value = known ? review.model : "custom";
+  syncModelPicker();
   findEl("#claude-status").textContent = "";
   updateCommandPreview();
 }
 
 function readClaudeForm() {
   const form = findEl("#claude-form");
-  return Object.fromEntries([...form.elements].filter(el => el.name).map(el => {
+  const values = Object.fromEntries([...form.elements].filter(el => el.name).map(el => {
     if (el.type === "checkbox") return [el.name, el.checked];
     if (el.type === "number") return [el.name, Number(el.value)];
     return [el.name, el.value.trim()];
   }));
+  const picked = findEl("#model-picker").value;
+  if (picked !== "custom") values.model = picked;
+  return values;
+}
+
+function syncModelPicker() {
+  const custom = findEl("#model-picker").value === "custom";
+  const input = getField(findEl("#claude-form"), "model");
+  input.hidden = !custom;
+  if (!custom) input.value = findEl("#model-picker").value;
 }
 
 // What the button will run, so the options are easy to check before saving.
@@ -1110,23 +1218,33 @@ function describeReviewStart(result) {
   return `${result.resumed ? "Resumed" : "Started"} ${where}`;
 }
 
+// Shows a label on this PR's button that survives re-renders, then clears it.
+function setStartingLabel(url, label, ms = 0) {
+  startingReviews.set(url, label);
+  renderWorkspace();
+  if (ms) setTimeout(() => { if (startingReviews.get(url) === label) { startingReviews.delete(url); renderWorkspace(); } }, ms);
+}
+
 async function startClaudeReview(button) {
   const url = button.dataset.reviewUrl;
-  button.disabled = true;
+  if (startingReviews.has(url)) return;
+  setStartingLabel(url, "Checking…");
   if (!settings?.claude_review) await loadSettings().catch(() => {});
   if (!(await claimReview(button))) {
-    flashButton(button, "Skipped", "Not reviewing: a teammate is on it");
+    setStartingLabel(url, "Skipped: a teammate is on it", 3000);
     return;
   }
   if (dashboardBridge?.startClaudeReview) {
+    setStartingLabel(url, "Starting…");
     const fresh = button.dataset.reviewFresh === "1";
     const result = await dashboardBridge.startClaudeReview(url, fresh).catch(() => ({ ok: false, error: "The desk app didn't answer." }));
-    if (result.ok) flashButton(button, `✓ ${describeReviewStart(result)}`, `Running in ${result.folder}`);
-    else flashButton(button, "Couldn't start review", result.error);
-    // Re-rendering now would wipe the confirmation, so pick up the new session after it has been read.
-    setTimeout(refreshResumableReviews, 4500);
+    setStartingLabel(url, result.ok ? `✓ ${describeReviewStart(result)}` : "Couldn't start review", 3000);
+    if (!result.ok) alert(`Couldn't start the Claude review.\n\n${result.error}`);
+    refreshResumableReviews();
     return;
   }
+  startingReviews.delete(url);
+  renderWorkspace();
   const command = `claude "/${getReviewSkill()} ${url}"`;
   try {
     await navigator.clipboard.writeText(command);
@@ -1144,17 +1262,31 @@ function bindReviewPanel() {
   window.addEventListener("focus", refreshResumableReviews);
   const button = findEl("#btn-reviews");
   button.addEventListener("click", () => dashboardBridge.toggleReviewPanel());
-  dashboardBridge.onReviewPanel(({ open, height, count }) => {
-    document.documentElement.style.setProperty("--review-panel-h", `${open ? height : 0}px`);
+  dashboardBridge.onReviewPanel(({ open, height, count, running = 0, sessions = [] }) => {
+    document.documentElement.style.setProperty("--review-panel-h", `${height}px`);
     button.hidden = !count;
-    findEl("#reviews-label").textContent = `Reviews (${count})`;
+    findEl("#reviews-label").textContent = running ? `Reviews (${running} running)` : `Reviews (${count})`;
+    button.title = open ? "Minimize the Claude review panel (⌃`)" : "Show the Claude review panel (⌃`)";
     button.setAttribute("aria-pressed", String(open));
+    // A PR can have a finished tab and a running one; running wins.
+    const next = new Map();
+    sessions.forEach(session => next.set(session.key, Boolean(next.get(session.key) || session.running)));
+    const changed = next.size !== panelSessions.size || [...next].some(([key, running]) => panelSessions.get(key) !== running);
+    panelSessions = next;
+    if (changed) {
+      renderWorkspace();
+      refreshResumableReviews();
+    }
   });
 }
 
 /* Wiring */
 
 function selectTab(tab) {
+  if (OLD_TABS[tab]) {
+    getFilters("others").who = OLD_TABS[tab];
+    tab = "others";
+  }
   ui.tab = tab;
   saveUiState();
   renderWorkspace();
@@ -1196,12 +1328,19 @@ function bindFilterControls() {
     const chip = e.target.closest("[data-remove-filter]");
     if (chip) removeFilter(chip.dataset.removeFilter);
   });
-  const clearAll = () => { ui.filters[ui.tab] = { ...DEFAULT_FILTERS, sort: getFilters().sort }; saveUiState(); renderWorkspace(); };
+  const clearAll = () => { ui.filters[ui.tab] = { ...DEFAULT_FILTERS, sort: getFilters().sort, who: getFilters().who }; saveUiState(); renderWorkspace(); };
   findEl("#btn-clear-filters").addEventListener("click", clearAll);
+  findEl("#f-who").addEventListener("click", e => {
+    const btn = e.target.closest("[data-who]");
+    if (btn) updateFilters({ who: btn.dataset.who });
+  });
   findEl(".workspace").addEventListener("click", e => {
     if (e.target.closest('[data-action="clear-filters"]')) clearAll();
+    const showButton = e.target.closest("[data-show-review]");
+    if (showButton) return dashboardBridge?.showReview(showButton.dataset.showReview);
     const reviewButton = e.target.closest(".claude-review, .review-fresh");
     if (reviewButton && !reviewButton.disabled) startClaudeReview(reviewButton);
+    return undefined;
   });
 }
 
@@ -1235,6 +1374,11 @@ function bindUi() {
   });
   findEl("#btn-claude").addEventListener("click", openClaudeSettings);
   findEl("#claude-form").addEventListener("input", updateCommandPreview);
+  findEl("#model-picker").addEventListener("change", () => {
+    syncModelPicker();
+    if (findEl("#model-picker").value === "custom") getField(findEl("#claude-form"), "model").focus();
+    updateCommandPreview();
+  });
   findEl("#claude-form").addEventListener("submit", async e => {
     if (e.submitter?.value !== "save") return;
     e.preventDefault();
@@ -1341,7 +1485,9 @@ function bindDeskDrag() {
 
 function applyTabFromUrl() {
   const tab = new URLSearchParams(location.search).get("tab");
-  if (["review", "reviewed", "mine", "activity"].includes(tab)) { ui.tab = tab; saveUiState(); }
+  if (OLD_TABS[tab]) getFilters("others").who = OLD_TABS[tab];
+  const resolved = OLD_TABS[tab] ? "others" : tab;
+  if (["others", "mine", "activity"].includes(resolved)) { ui.tab = resolved; saveUiState(); }
 }
 
 function collapseFacetsOnSmallScreens() {

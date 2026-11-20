@@ -15,7 +15,8 @@ const { createSessionStore } = require("./review-sessions");
 
 const SERVER = process.env.PR_BUDDY_URL || "http://localhost:8787";
 const SERVER_ORIGIN = new URL(SERVER).origin;
-const DASHBOARD_TABS = new Set(["review", "reviewed", "mine", "activity"]);
+// "review" and "reviewed" are older names the dashboard still maps to "others".
+const DASHBOARD_TABS = new Set(["others", "review", "reviewed", "mine", "activity"]);
 const SIZES = { icon: [112, 124], peek: [400, 124] };
 const RETRY_MS = 5000;
 // Names the dashboard may ask for; anything else falls back to Tink (never build a path from raw input).
@@ -417,13 +418,21 @@ if (!app.requestSingleInstanceLock()) {
     (checkDashboardSender(event) ? startClaudeReview(String(url), { fresh: options?.fresh === true }) : { ok: false, error: "Not allowed." }));
   ipcMain.handle("claude-review-sessions", event => (checkDashboardSender(event) ? sessionStore.listResumable() : []));
   ipcMain.on("review-panel", event => { if (checkDashboardSender(event)) reviewPanel.toggle(); });
+  ipcMain.on("review-panel-show", (event, url) => {
+    const pr = checkDashboardSender(event) && parsePullUrl(String(url));
+    if (pr) reviewPanel.showSession(pr.url);
+  });
   app.whenReady().then(() => {
     // Shown while the dashboard is open; ⌘Q here quits everything, Edit gives copy/paste in the search box.
     Menu.setApplicationMenu(Menu.buildFromTemplate([
       { label: "PR Buddy", submenu: [{ label: "Quit PR Buddy", accelerator: "CmdOrCtrl+Q", click: stopServerAndExit }] },
       { label: "File", submenu: [{ role: "close" }] },
       { role: "editMenu" },
-      { label: "View", submenu: [{ role: "reload" }] },
+      { label: "View", submenu: [
+        { label: "Show or Minimize Claude Reviews", accelerator: "Ctrl+`", click: () => reviewPanel.toggle() },
+        { type: "separator" },
+        { role: "reload" },
+      ] },
       { role: "windowMenu" },
     ]));
     // The pages need no camera, mic, location etc.; only allow notifications.

@@ -7,6 +7,8 @@ const PANEL_SHARE = 0.45;
 const EXPANDED_SHARE = 0.85;
 const MIN_PANEL_PX = 240;
 const MIN_PAGE_PX = 120;
+// Minimized, the panel shrinks to just its tab bar so reviews stay one click away.
+const BAR_PX = 36;
 // Replayed when the panel page (re)loads; Claude redraws on resize, so the tail is enough.
 const MAX_BUFFER_CHARS = 2_000_000;
 
@@ -15,27 +17,35 @@ function createReviewPanel({ onChange }) {
   let host = null;
   let view = null;
   let ready = false;
-  let open = false;
+  // "hidden" (no reviews), "collapsed" (tab bar only) or "open".
+  let mode = "hidden";
   let expanded = false;
   let nextId = 1;
 
   const sendToView = (channel, ...args) => { if (ready && view) view.webContents.send(channel, ...args); };
 
   function getPanelHeight() {
+    if (mode === "collapsed") return BAR_PX;
     const { height } = host.getContentBounds();
     const wanted = Math.round(height * (expanded ? EXPANDED_SHARE : PANEL_SHARE));
     return Math.max(Math.min(MIN_PANEL_PX, height - MIN_PAGE_PX), Math.min(wanted, height - MIN_PAGE_PX));
   }
 
   function getStatus() {
-    return { open, height: open && host ? getPanelHeight() : 0, count: sessions.size };
+    const list = [...sessions.values()].map(session => ({ key: session.key, running: session.running }));
+    return {
+      open: mode === "open", collapsed: mode === "collapsed", expanded,
+      height: mode !== "hidden" && host ? getPanelHeight() : 0,
+      count: sessions.size, running: list.filter(session => session.running).length, sessions: list,
+    };
   }
 
   function updateLayout() {
     if (!host || host.isDestroyed()) return;
     if (view) {
-      view.setVisible(open);
-      if (open) {
+      view.setVisible(mode !== "hidden");
+      sendToView("panel:mode", { mode, expanded });
+      if (mode !== "hidden") {
         const { width, height } = host.getContentBounds();
         const panelHeight = getPanelHeight();
         view.setBounds({ x: 0, y: height - panelHeight, width, height: panelHeight });
@@ -68,22 +78,33 @@ function createReviewPanel({ onChange }) {
   }
 
   function show(focus = true) {
-    if (!host) return;
+    if (!host || !sessions.size) return;
     if (!view) createView();
-    open = true;
+    mode = "open";
     updateLayout();
     if (focus) view.webContents.focus();
   }
 
-  function hide() {
-    open = false;
+  function collapse() {
+    if (!host) return;
+    mode = sessions.size ? "collapsed" : "hidden";
     updateLayout();
-    host?.webContents.focus();
+    host.webContents.focus();
   }
 
   function toggle() {
-    if (open) hide();
-    else if (sessions.size) show();
+    if (mode === "open") collapse();
+    else show();
+  }
+
+  // Opens the panel on this PR's tab (its running session if there is one).
+  function showSession(key) {
+    const matches = [...sessions].filter(([, session]) => session.key === key);
+    const [id] = matches.find(([, session]) => session.running) || matches.pop() || [];
+    if (id === undefined) return false;
+    show();
+    sendToView("panel:select", id);
+    return true;
   }
 
   function describeSession(id, session) {
@@ -98,6 +119,7 @@ function createReviewPanel({ onChange }) {
     }
     const active = [...sessions.keys()].pop();
     if (active) sendToView("panel:select", active);
+    sendToView("panel:mode", { mode, expanded });
   }
 
   // One session per PR: asking again just brings its tab forward.
@@ -120,6 +142,7 @@ function createReviewPanel({ onChange }) {
     proc.onExit(({ exitCode }) => {
       session.running = false;
       sendToView("panel:exit", id, exitCode);
+      onChange(getStatus());
     });
     show();
     sendToView("panel:session", describeSession(id, session));
@@ -134,7 +157,7 @@ function createReviewPanel({ onChange }) {
     if (session.running) session.proc.kill();
     sessions.delete(id);
     sendToView("panel:closed", id);
-    if (!sessions.size) hide();
+    if (!sessions.size) collapse();
     else onChange(getStatus());
   }
 
@@ -154,16 +177,18 @@ function createReviewPanel({ onChange }) {
         }
         return undefined;
       case "close": return closeSession(message.id);
-      case "hide": return hide();
+      case "hide": return collapse();
+      case "open": return show(false);
       case "expand":
         expanded = !expanded;
+        mode = "open";
         return updateLayout();
       default: return undefined;
     }
   });
 
   const hasRunningSessions = () => [...sessions.values()].some(session => session.running);
-  return { attach, startSession, toggle, getStatus, killAll, hasRunningSessions };
+  return { attach, startSession, showSession, toggle, getStatus, killAll, hasRunningSessions };
 }
 
 module.exports = { createReviewPanel };

@@ -9,10 +9,12 @@ contextBridge.exposeInMainWorld("prBuddyPanel", {
   onExit: listen("panel:exit"),
   onSelect: listen("panel:select"),
   onClosed: listen("panel:closed"),
+  onMode: listen("panel:mode"),
   ready: () => ipcRenderer.send("panel", { type: "ready" }),
   input: (id, data) => ipcRenderer.send("panel", { type: "input", id, data: String(data) }),
   resize: (id, cols, rows) => ipcRenderer.send("panel", { type: "resize", id, cols, rows }),
   close: id => ipcRenderer.send("panel", { type: "close", id }),
   hide: () => ipcRenderer.send("panel", { type: "hide" }),
+  open: () => ipcRenderer.send("panel", { type: "open" }),
   expand: () => ipcRenderer.send("panel", { type: "expand" }),
 });

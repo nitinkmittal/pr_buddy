@@ -7,5 +7,6 @@ contextBridge.exposeInMainWorld("prBuddyDashboard", {
   startClaudeReview: (url, fresh = false) => ipcRenderer.invoke("claude-review", String(url), { fresh: fresh === true }),
   listReviewSessions: () => ipcRenderer.invoke("claude-review-sessions"),
   toggleReviewPanel: () => ipcRenderer.send("review-panel"),
+  showReview: url => ipcRenderer.send("review-panel-show", String(url)),
   onReviewPanel: callback => ipcRenderer.on("review-panel", (_event, status) => callback(status)),
 });

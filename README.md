@@ -54,7 +54,7 @@ it remembers the spot.
 
 It's a small bot with two badges:
 
-- **Red (top right):** PRs waiting on your review. Click the badge to open the dashboard on *To review*.
+- **Red (top right):** PRs waiting on your review. Click the badge to open the dashboard on *Others' PRs → Needs you*.
 - **Accent (top left):** your PRs that need you (approved and ready, changes requested, failing checks or conflicts).
   Click it to open *My PRs*.
 
@@ -107,12 +107,19 @@ Each PR shows its status in four columns, so you rarely need to open it:
 
 ## Finding PRs
 
-The page has four tabs:
+The page has three tabs:
 
-- **To review**: open PRs waiting on your review right now (the bot's badge counts these).
-- **Reviewed**: open PRs you've already reviewed that aren't waiting on you. GitHub removes your review request once you
-  review, so without this tab they'd disappear. You get an alert when the author pushes new commits after your review, and
-  the PR moves back to *To review* if they re-request you.
+- **Others' PRs**: open PRs you're asked to review or have already reviewed. Each row has a **you** line showing where
+  you stand:
+  - **Status:** *Review requested*, *Re-review requested* (the author asked again after your review), *Author replied
+    to you*, *Waiting on author* or *You approved*.
+  - **Your comments:** how many of the conversations you started the author has resolved, has replied to, or changed
+    the code under without replying (*code changed*, often a fix nobody marked resolved). It also counts how many have
+    no reply yet.
+  - **New commits since your review**, when the author has pushed after you reviewed.
+
+  Quick filters: **Needs you** (review requested, or the author replied to you; the tab count), **Waiting on author**,
+  **You approved**, **All**.
 - **My PRs**: PRs you opened.
 - **Activity**: a log of every update.
 
@@ -120,7 +127,7 @@ The page has four tabs:
 - **Repositories / Authors** in the sidebar: tick one or more. Counts update as you filter, and the shading shows each one's share.
 - **Date**: *Updated* or *Opened*, in the last 24 hours / 7 days / 30 days, more than 7 days ago, or between two dates.
 - **Status** (My PRs): needs me, awaiting review, ready to merge, needs fixing, draft.
-- **Hide bots** (To review, Reviewed) hides Dependabot and other bot PRs.
+- **Hide bots** (Others' PRs) hides Dependabot and other bot PRs.
 - **Sort**: recently updated, waiting longest, newest, smallest first, repository.
 
 Each active filter shows as a removable chip above the list. Filters and the selected tab are remembered per tab in this browser.
@@ -128,12 +135,20 @@ These filters only change what you see. To stop alerts from a repo, use *Setting
 
 ## Review with Claude
 
-Rows in *To review* and *Reviewed* have a **Review with Claude** button. It starts an interactive Claude session
+Rows in *Others' PRs* have a **Review with Claude** button. It starts an interactive Claude session
 that runs your review skill (Claude Code's built-in `/code-review` by default) on the PR right away, in a terminal panel docked at the bottom of the dashboard.
 You answer the skill's prompts (approve or skip each finding) right there.
 
 - Each review gets its own tab; clicking the button again for the same PR brings its tab forward.
-- **▾** hides the panel (reviews keep running), **⤢** makes it taller, and **Reviews (n)** in the header brings it back.
+- **Minimizing:** **▾ Minimize** shrinks the panel to its tab bar (reviews keep running). Click any tab or **▴ Show** to
+  bring it back, or press **⌃`** (Ctrl+backtick). **⤒ Taller** gives the terminal most of the window.
+- **Show review:** while a review is running, its row's button reads **Show review** and jumps to that tab.
+- **Stopping a review:** closing a running review's tab asks first, inside the panel.
+- **Keys work like VS Code's terminal:**
+  - **Shift+Enter** and **⌥Enter** start a new line in Claude's prompt.
+  - **Shift+Tab** cycles permission modes.
+  - **⌘←**, **⌘→** and **⌘⌫** go to the line start, go to the line end, and delete the line.
+  - **⌥←** and **⌥→** move by word.
 - Closing the dashboard while reviews run only hides it, so nothing is lost. Quitting PR Buddy ends them.
 - When Claude finishes, the tab keeps a shell open in the same folder (e.g. for `claude -c`).
 - **Re-review in the same session.** Each review starts with its own Claude session ID, which PR Buddy remembers per PR.

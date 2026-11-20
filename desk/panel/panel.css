@@ -12,12 +12,23 @@ button { font: inherit; color: inherit; background: none; border: 1px solid tran
 .tab { display: flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; white-space: nowrap; color: #9aa0ab; }
 .tab:hover { background: #20242c; }
 .tab[aria-selected="true"] { background: #262b34; color: #f1f3f6; border-color: #343a45; }
-.dot { width: 7px; height: 7px; border-radius: 50%; background: #4fb477; flex: none; }
-.tab.finished .dot { background: #6b7280; }
-.tab .x { padding: 0 5px; border-radius: 4px; color: #8a909b; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: #4fb477; flex: none; animation: pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .35; } }
+.tab.finished .dot { background: #6b7280; animation: none; }
+.tab .x { padding: 1px 6px; border-radius: 4px; color: #8a909b; }
 .tab .x:hover { background: #3a404b; color: #fff; }
-.tool { padding: 2px 9px; color: #9aa0ab; font-size: 14px; }
+.tool { padding: 3px 10px; color: #9aa0ab; white-space: nowrap; }
 .tool:hover { background: #262b34; color: #fff; }
 .terms { flex: 1; min-height: 0; position: relative; }
 .term { position: absolute; inset: 6px 4px 4px 10px; }
 .term[hidden] { display: none; }
+body.collapsed .terms, body.collapsed .confirm { display: none; }
+body.collapsed .bar { border-bottom: none; }
+.bar { height: 36px; flex: none; }
+.confirm { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: #2a1d1d; border-bottom: 1px solid #4a2c2c; color: #f1d4d4; }
+.confirm[hidden] { display: none; }
+.confirm span { flex: 1; }
+.confirm button { padding: 3px 10px; border-color: #4a4f5a; }
+.confirm button:hover { background: #262b34; }
+.confirm .danger { background: #a3333d; border-color: #a3333d; color: #fff; }
+.confirm .danger:hover { background: #bd3c47; }
