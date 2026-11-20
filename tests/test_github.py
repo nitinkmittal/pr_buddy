@@ -5,6 +5,7 @@ from app.github import (
     count_checks,
     count_unresolved_threads,
     parse_pull_request,
+    parse_threads,
 )
 from app.settings import DEFAULT_SETTINGS, merge_settings, validate_settings
 
@@ -29,7 +30,7 @@ def test_parse_pull_request_flattens_graphql_node():
     assert not pr["is_bot"] and (pr["additions"], pr["deletions"], pr["changed_files"]) == (10, 2, 3)
     assert pr["checks"] == "SUCCESS" and pr["head_sha"] == "sha1"
     assert pr["pending_reviewers"] == ["bob", "team:core"]
-    assert pr["reviews"] == [{"author": "carol", "state": "COMMENTED", "submitted_at": "t"}]
+    assert pr["reviews"] == [{"author": "carol", "state": "COMMENTED", "submitted_at": "t", "commit": None}]
 
 
 def test_parse_pull_request_handles_missing_commit_and_author():
@@ -112,3 +113,15 @@ def test_count_unresolved_threads_by_author():
         return {"isResolved": resolved, "comments": {"nodes": [{"author": {"login": login}}]}}
     threads = [thread("kshitij", False), thread("kshitij", False), thread("kshitij", True), thread("claude", False), {"isResolved": False, "comments": {"nodes": []}}]
     assert count_unresolved_threads(threads) == {"kshitij": 2, "claude": 1, "ghost": 1}
+
+
+def test_threads_record_who_started_and_who_spoke_last():
+    nodes = [
+        {"isResolved": False, "isOutdated": False, "comments": {"totalCount": 2, "nodes": [{"author": {"login": "me"}}]},
+         "latest": {"nodes": [{"author": {"login": "alice"}}]}},
+        {"isResolved": True, "isOutdated": True, "comments": {"totalCount": 1, "nodes": [{"author": None}]}, "latest": {"nodes": []}},
+    ]
+    assert parse_threads(nodes) == [
+        {"by": "me", "last_by": "alice", "resolved": False, "outdated": False, "comments": 2},
+        {"by": "ghost", "last_by": "ghost", "resolved": True, "outdated": True, "comments": 1},
+    ]

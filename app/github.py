@@ -19,8 +19,12 @@ PR_FIELDS = """
   reviewRequests(first: 20) {
     nodes { requestedReviewer { __typename ... on User { login avatarUrl } ... on Team { slug } } }
   }
-  latestReviews(first: 20) { nodes { author { login avatarUrl } state submittedAt } }
-  reviewThreads(first: 100) { nodes { isResolved comments(first: 1) { nodes { author { login } } } } }
+  latestReviews(first: 20) { nodes { author { login avatarUrl } state submittedAt commit { oid } } }
+  reviewThreads(first: 100) { nodes {
+    isResolved isOutdated
+    comments(first: 1) { totalCount nodes { author { login } } }
+    latest: comments(last: 1) { nodes { author { login } } }
+  } }
   comments(last: 20) { nodes { author { login } createdAt body } }
 """
 
@@ -139,6 +143,22 @@ def build_claim_comment(login: str, minutes: int) -> str:
     )
 
 
+def parse_threads(thread_nodes: list[dict]) -> list[dict]:
+    """Each review conversation: who started it, whether it's resolved, and who spoke last."""
+    threads = []
+    for thread in thread_nodes:
+        first = ((thread.get("comments") or {}).get("nodes") or [{}])[0]
+        last = ((thread.get("latest") or {}).get("nodes") or [first])[-1]
+        threads.append({
+            "by": (first.get("author") or {}).get("login", "ghost"),
+            "last_by": (last.get("author") or {}).get("login", "ghost"),
+            "resolved": bool(thread.get("isResolved")),
+            "outdated": bool(thread.get("isOutdated")),
+            "comments": (thread.get("comments") or {}).get("totalCount") or 1,
+        })
+    return threads
+
+
 def build_reviewers(review_nodes: list[dict], request_nodes: list[dict]) -> list[dict]:
     """One entry per reviewer with their current state; a pending (re-)request wins over an older review."""
     reviewers: dict[str, dict] = {}
@@ -166,7 +186,8 @@ def parse_pull_request(node: dict) -> dict:
         if name:
             reviewers.append(name)
     reviews = [
-        {"author": (r.get("author") or {}).get("login", "ghost"), "state": r["state"], "submitted_at": r.get("submittedAt")}
+        {"author": (r.get("author") or {}).get("login", "ghost"), "state": r["state"], "submitted_at": r.get("submittedAt"),
+         "commit": (r.get("commit") or {}).get("oid")}
         for r in (node.get("latestReviews") or {}).get("nodes") or []
     ]
     author = node.get("author") or {}
@@ -195,6 +216,7 @@ def parse_pull_request(node: dict) -> dict:
         "check_counts": count_checks(rollup),
         "reviewers": build_reviewers(review_nodes, request_nodes),
         "unresolved_threads": count_unresolved_threads((node.get("reviewThreads") or {}).get("nodes") or []),
+        "threads": parse_threads((node.get("reviewThreads") or {}).get("nodes") or []),
         "pending_reviewers": reviewers,
         "review_claims": parse_review_claims((node.get("comments") or {}).get("nodes") or []),
         "reviews": reviews,
