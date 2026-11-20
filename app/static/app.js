@@ -69,6 +69,13 @@ const nativeBridge = window.prBuddyNative;
 const dashboardBridge = window.prBuddyDashboard;
 const DRAG_THRESHOLD_PX = 3;
 let ui = loadUiState();
+// The floating bot is a separate window: pick up filter changes made in the dashboard.
+window.addEventListener("storage", e => {
+  if (e.key !== UI_KEY) return;
+  const tab = ui.tab;
+  ui = { ...loadUiState(), tab };
+  if (state) renderAll();
+});
 
 const findEl = (sel, root = document) => root.querySelector(sel);
 const buddyEl = findEl("#buddy");
@@ -119,8 +126,24 @@ function checkQuietHours() {
   return start <= end ? minutes >= start && minutes < end : minutes >= start || minutes < end;
 }
 
-function countAttention(s) {
-  return s.mine.filter(pr => ATTENTION_STATUSES.has(pr.status)).length;
+// The dashboard's lasting filters (repos, authors, bots, dates), not the search box or quick filters.
+function getScopeFilters(tab) {
+  return { ...getFilters(tab), search: "", who: "all", status: "all" };
+}
+
+// Others' PRs that need you, within the dashboard's filters, so the bot and every count agree.
+function listNeedsYou() {
+  const f = getScopeFilters("others");
+  return getOthersPrs().filter(pr => checkItemMatch(pr, f, "others") && describeMyReview(pr).needsMe);
+}
+
+function listMine() {
+  const f = getScopeFilters("mine");
+  return (state?.mine || []).filter(pr => checkItemMatch(pr, f, "mine"));
+}
+
+function countAttention() {
+  return listMine().filter(pr => ATTENTION_STATUSES.has(pr.status)).length;
 }
 
 /* Persisted UI state (per browser) */
@@ -610,10 +633,10 @@ function renderWorkspace() {
 
   document.querySelectorAll("[data-tab]").forEach(btn => btn.setAttribute("aria-selected", String(btn.dataset.tab === tab)));
   const others = getOthersPrs();
-  const needsMe = others.filter(pr => describeMyReview(pr).needsMe).length;
+  const needsMe = listNeedsYou().length;
   findEl("#tab-count-others").textContent = needsMe;
-  findEl("#tab-others").title = `${needsMe} need you, of ${others.length} open PRs from others`;
-  findEl("#tab-count-mine").textContent = state.mine.length;
+  findEl("#tab-others").title = `${needsMe} need you (with your filters), of ${others.length} open PRs from others`;
+  findEl("#tab-count-mine").textContent = listMine().length;
   renderWhoFilter(f, others.filter(item => checkItemMatch(item, f, tab, "who")));
   findEl("#tab-count-activity").textContent = state.events.length;
 
@@ -658,7 +681,7 @@ function resolveMood(s) {
   if (s.error) return "dizzy";
   if (moodOverride && Date.now() < moodOverride.until) return moodOverride.mood;
   if (s.mine.some(pr => TROUBLE_STATUSES.has(pr.status))) return "worried";
-  if (s.to_review.length) return "alert";
+  if (listNeedsYou().length) return "alert";
   return checkQuietHours() ? "sleepy" : "chill";
 }
 
@@ -667,8 +690,9 @@ function buildIdleMessage(s) {
   if (s.error) return `I can't reach GitHub: ${s.error}`;
   if (!s.last_poll) return "Checking GitHub…";
   const parts = [];
-  if (s.to_review.length) parts.push(`${s.to_review.length} PR${s.to_review.length > 1 ? "s" : ""} waiting for your review.`);
-  const attention = countAttention(s);
+  const needsYou = listNeedsYou().length;
+  if (needsYou) parts.push(`${needsYou} PR${needsYou > 1 ? "s" : ""} need${needsYou > 1 ? "" : "s"} your review.`);
+  const attention = countAttention();
   if (attention) parts.push(`${attention} of yours need${attention > 1 ? "" : "s"} you.`);
   return parts.length ? parts.join(" ") : "All clear. Nothing needs you right now ✨";
 }
@@ -678,16 +702,18 @@ function renderBuddy(s) {
   buddyEl.dataset.mood = mood;
   findEl(".mouth", buddyEl).setAttribute("d", MOUTHS[mood]);
   const mineBadge = findInBuddy("#bot-badge-mine");
-  mineBadge.hidden = !countAttention(s);
-  mineBadge.textContent = countAttention(s);
+  const needsYou = listNeedsYou();
+  const mine = listMine();
+  mineBadge.hidden = !countAttention();
+  mineBadge.textContent = countAttention();
   const badge = findInBuddy("#bot-badge");
-  badge.hidden = !s.to_review.length;
-  badge.textContent = s.to_review.length;
-  findInBuddy("#count-review").textContent = s.to_review.length;
-  findInBuddy("#count-attention").textContent = countAttention(s);
-  findInBuddy("#count-mine").textContent = s.mine.length;
-  renderMiniList(findInBuddy("#mini-review"), s.to_review.slice(0, 8), "review", "Nothing to review 🙌");
-  const sortedMine = [...s.mine].sort((a, b) => ATTENTION_STATUSES.has(b.status) - ATTENTION_STATUSES.has(a.status));
+  badge.hidden = !needsYou.length;
+  badge.textContent = needsYou.length;
+  findInBuddy("#count-review").textContent = needsYou.length;
+  findInBuddy("#count-attention").textContent = countAttention();
+  findInBuddy("#count-mine").textContent = mine.length;
+  renderMiniList(findInBuddy("#mini-review"), needsYou.slice(0, 8), "review", "Nothing needs you 🙌");
+  const sortedMine = [...mine].sort((a, b) => ATTENTION_STATUSES.has(b.status) - ATTENTION_STATUSES.has(a.status));
   renderMiniList(findInBuddy("#mini-mine"), sortedMine.slice(0, 8), "mine", "No open PRs");
   if (!bubbleTimer) showBubble(buildIdleMessage(s));
   const iconHint = checkFloating() && floatLevel === "icon";
@@ -732,7 +758,7 @@ function renderAll() {
   renderHeader(state);
   renderBuddy(state);
   renderWorkspace();
-  const n = state.to_review.length;
+  const n = listNeedsYou().length;
   document.title = n ? `(${n}) PR Buddy` : "PR Buddy";
   if (pipWindow) pipWindow.document.title = document.title;
 }
