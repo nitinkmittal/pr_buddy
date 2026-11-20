@@ -118,6 +118,8 @@ function createSession({ id, title, tip, running }) {
   const term = new window.Terminal({
     theme: THEME, fontFamily: '"SF Mono", Menlo, Monaco, monospace', fontSize: 12.5, cursorBlink: true,
     scrollback: 10000, allowProposedApi: false, macOptionClickForcesSelection: true,
+    // Claude's clickable links (OSC 8); the default handler asks with confirm(), which freezes the panel.
+    linkHandler: { activate: (_event, uri) => window.open(uri), allowNonHttpProtocols: false },
   });
   const fit = new window.FitAddon.FitAddon();
   term.loadAddon(fit);

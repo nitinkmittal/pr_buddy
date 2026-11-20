@@ -5,7 +5,8 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { checkSameOrigin, checkWebUrl, parseUrl } = require("./urls");
+const { checkSameOrigin, checkWebUrl, parseUrl, resolveGithubHosts } = require("./urls");
+const { createGithubWindows } = require("./github-windows");
 const {
   buildClaudeArgs, buildPtyEnv, buildRepoUrl, buildReviewScript, buildShellCommand, checkPullHost, checkRemoteMatches, parsePullUrl,
   resolveReviewSettings, selectCloneDir,
@@ -41,13 +42,45 @@ let stopping = false;
 let quitting = false;
 // Folders a review is cloning into right now, so two clicks never pick the same one.
 const pendingClones = new Set();
-const reviewPanel = createReviewPanel({ onChange: sendPanelStatus });
+const reviewPanel = createReviewPanel({ onChange: sendPanelStatus, onOpenLink: url => openLink(url) });
 const sessionStore = createSessionStore(
   path.join(app.getPath("userData"), "review-sessions.json"),
   process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"),
 );
 
 const getPositionFile = () => path.join(app.getPath("userData"), "position.json");
+const getPrefsFile = () => path.join(app.getPath("userData"), "prefs.json");
+let githubHosts = resolveGithubHosts();
+const githubWindows = createGithubWindows({ getHosts: () => githubHosts, openExternal: url => openExternalSafely(url) });
+
+function readPrefs() {
+  try {
+    return { githubInApp: true, ...JSON.parse(fs.readFileSync(getPrefsFile(), "utf8")) };
+  } catch {
+    return { githubInApp: true };
+  }
+}
+
+function savePrefs(changes) {
+  fs.writeFileSync(getPrefsFile(), JSON.stringify({ ...readPrefs(), ...changes }));
+}
+
+// GitHub pages open in PR Buddy's own tabs (unless turned off in the View menu); other links in the browser.
+function openLink(url) {
+  if (readPrefs().githubInApp && githubWindows.openPage(url)) {
+    app.focus({ steal: true });
+    return;
+  }
+  openExternalSafely(url);
+}
+
+// The Enterprise host (if any) comes from Settings.
+async function refreshGithubHosts() {
+  try {
+    const resp = await net.fetch(`${SERVER}/api/settings`, { signal: AbortSignal.timeout(SETTINGS_TIMEOUT_MS) });
+    githubHosts = resolveGithubHosts((await resp.json()).settings?.github_graphql_url);
+  } catch { /* keep the last known hosts */ }
+}
 
 function checkServerUrl(url) {
   return checkSameOrigin(url, SERVER_ORIGIN);
@@ -57,16 +90,16 @@ function openExternalSafely(url) {
   if (checkWebUrl(url)) shell.openExternal(parseUrl(url).href);
 }
 
-// Keep a window on PR Buddy pages; any other link goes to the browser instead.
+// Keep a window on PR Buddy pages; any other link opens in a GitHub tab or the browser instead.
 function lockToServer(contents) {
   contents.setWindowOpenHandler(({ url }) => {
-    openExternalSafely(url);
+    openLink(url);
     return { action: "deny" };
   });
   contents.on("will-navigate", (event, url) => {
     if (checkServerUrl(url)) return;
     event.preventDefault();
-    openExternalSafely(url);
+    openLink(url);
   });
 }
 
@@ -192,7 +225,7 @@ function playSound(name) {
 function showNotification({ title, body, url }) {
   if (!Notification.isSupported()) return;
   const note = new Notification({ title: String(title || "PR Buddy"), body: String(body || ""), silent: true });
-  if (url) note.on("click", () => openExternalSafely(url));
+  if (url) note.on("click", () => openLink(url));
   note.show();
 }
 
@@ -202,6 +235,7 @@ async function getReviewSettings() {
     const resp = await net.fetch(`${SERVER}/api/settings`, { signal: AbortSignal.timeout(SETTINGS_TIMEOUT_MS) });
     saved = (await resp.json()).settings || {};
   } catch { /* defaults */ }
+  if (saved.github_graphql_url !== undefined) githubHosts = resolveGithubHosts(saved.github_graphql_url);
   return { ...resolveReviewSettings(saved.claude_review, os.homedir()), graphqlUrl: saved.github_graphql_url };
 }
 
@@ -301,6 +335,17 @@ async function runClaudeReview(url, { fresh = false, run = true } = {}) {
   if (existing) return { ok: true, mode: "panel", existing, folder };
   remember();
   return { ok: true, mode: "panel", existing, ...details };
+}
+
+function goHistory(step) {
+  const history = githubWindows.getFocused()?.webContents.navigationHistory;
+  if (step < 0 && history?.canGoBack()) history.goBack();
+  if (step > 0 && history?.canGoForward()) history.goForward();
+}
+
+function openFocusedInBrowser() {
+  const win = githubWindows.getFocused();
+  if (win) openExternalSafely(win.webContents.getURL());
 }
 
 function checkNow() {
@@ -433,7 +478,7 @@ if (!app.requestSingleInstanceLock()) {
         { role: "about" },
         { type: "separator" },
         { label: "Open Dashboard", accelerator: "CmdOrCtrl+0", click: () => openDashboard() },
-        { label: "Check GitHub Now", accelerator: "CmdOrCtrl+R", click: checkNow },
+        { label: "Check GitHub Now", accelerator: "CmdOrCtrl+Shift+R", click: checkNow },
         { type: "separator" },
         { role: "hide" }, { role: "hideOthers" }, { role: "unhide" },
         { type: "separator" },
@@ -444,7 +489,14 @@ if (!app.requestSingleInstanceLock()) {
       { label: "View", submenu: [
         { label: "Show or Minimize Claude Reviews", accelerator: "Ctrl+`", click: () => reviewPanel.toggle() },
         { type: "separator" },
-        { role: "reload", accelerator: "CmdOrCtrl+Shift+R" },
+        { role: "reload" },
+        { label: "Back", accelerator: "CmdOrCtrl+[", click: () => goHistory(-1) },
+        { label: "Forward", accelerator: "CmdOrCtrl+]", click: () => goHistory(1) },
+        { label: "Open Page in Browser", accelerator: "CmdOrCtrl+Shift+O", click: openFocusedInBrowser },
+        { type: "separator" },
+        { label: "Open GitHub Links in PR Buddy", type: "checkbox", checked: readPrefs().githubInApp,
+          click: item => savePrefs({ githubInApp: item.checked }) },
+        { type: "separator" },
         { role: "togglefullscreen" },
       ] },
       { role: "windowMenu" },
@@ -458,6 +510,7 @@ if (!app.requestSingleInstanceLock()) {
       { label: "Check GitHub Now", click: checkNow },
     ]));
     createWindow();
+    refreshGithubHosts();
   });
   // Clicking the Dock icon, or opening PR Buddy again while it runs, brings the dashboard back.
   app.on("activate", () => openDashboard());

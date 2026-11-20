@@ -12,7 +12,7 @@ const BAR_PX = 36;
 // Replayed when the panel page (re)loads; Claude redraws on resize, so the tail is enough.
 const MAX_BUFFER_CHARS = 2_000_000;
 
-function createReviewPanel({ onChange }) {
+function createReviewPanel({ onChange, onOpenLink }) {
   const sessions = new Map();
   let host = null;
   let view = null;
@@ -59,7 +59,10 @@ function createReviewPanel({ onChange }) {
       webPreferences: { contextIsolation: true, sandbox: true, preload: path.join(__dirname, "panel", "preload.js") },
     });
     view.setBackgroundColor("#101216");
-    view.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    view.webContents.setWindowOpenHandler(({ url }) => {
+      onOpenLink?.(url);
+      return { action: "deny" };
+    });
     view.webContents.on("will-navigate", event => event.preventDefault());
     // A reload starts with empty terminals; the panel asks for a replay once it's listening.
     view.webContents.on("did-start-loading", () => { ready = false; });

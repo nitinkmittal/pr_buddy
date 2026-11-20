@@ -36,7 +36,7 @@ Behind a corporate proxy like Zscaler, the root certificate is picked up from yo
 | To… | Do this |
 | --- | --- |
 | **Open** | Spotlight or Launchpad → **PR Buddy**. It starts Docker Desktop if needed, then the bot and the dashboard. No terminal involved. Opening it again while it runs just brings the dashboard forward (running reviews stay open). |
-| **Use** | Click the bot (or one of its badges) for the dashboard. Minimize or close the dashboard, or click the bot in its sidebar, to get the floating bot back. Right-click the bot for options. |
+| **Use** | Click the bot (or one of its badges) for the dashboard. PR links open GitHub in PR Buddy's own tabs. Minimize or close the dashboard, or click the bot in its sidebar, to get the floating bot back. Right-click the bot for options. |
 | **Quit** | Right-click the bot → **Quit PR Buddy**, or **⌘Q** in the dashboard. This stops everything, including the server. |
 | **Start at login** | `./setup.sh --login` (or `--no-login` to turn it off). At login only the bot appears. |
 | **Update** | `git pull`, quit PR Buddy, then open it again. It rebuilds what changed. |
@@ -72,8 +72,23 @@ right-click menu, to bring the dashboard back), shows up in ⌘Tab, and the dash
 goes full screen (⌃⌘F). The bot is a floating panel, so it stays above other apps, even full-screen ones, on every Space.
 `./start.sh` wraps Electron as `desk/dist/PR Buddy.app` so the Dock, ⌘Tab and menu bar show PR Buddy and its icon.
 Alerts keep coming while the bot is hidden. Opening the dashboard again brings the same window back, so you never pile up
-duplicate tabs. PR links in it open in your browser. `./start.sh` opens this window
+duplicate tabs. `./start.sh` opens this window
 (with `--no-desk`, it opens the dashboard in Chrome instead).
+
+### GitHub inside PR Buddy
+
+PR links (from the dashboard, the bot's bubble, notifications and Claude's output in the review panel) open GitHub
+**inside PR Buddy**, as native macOS tabs in one GitHub window:
+
+- **One tab per PR.** Opening a PR that already has a tab switches to it without reloading, so your place and any
+  half-written comment stay put. A link to a specific part (*Files changed*, a comment) loads it in that same tab.
+- **Sign in once.** The first time, sign in to GitHub in that window (single sign-on works). PR Buddy keeps its own
+  GitHub login, separate from your browser's, saved like a browser does.
+- **Browser keys:** **⌘[** / **⌘]** back and forward, **⌘R** reload, **⌘W** close the tab, **⇧⌘O** open the page in your
+  browser. The tab bar's **+** opens GitHub's home page.
+- Links to other sites open in your browser. GitHub pages get no access to PR Buddy or your Mac, only the clipboard
+  (for GitHub's copy buttons).
+- Prefer your browser? Untick **View → Open GitHub Links in PR Buddy**.
 
 The desk bot is a tiny [Electron](https://www.electronjs.org/) shell in `desk/` that shows the same live page from the Docker
 server; it can't live inside Docker because containers can't draw on your Mac's screen. `./start.sh` installs it on first run
