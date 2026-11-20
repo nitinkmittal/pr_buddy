@@ -1307,9 +1307,10 @@ function bindReviewPanel() {
   button.addEventListener("click", () => dashboardBridge.toggleReviewPanel());
   dashboardBridge.onReviewPanel(({ open, height, count, running = 0, sessions = [] }) => {
     document.documentElement.style.setProperty("--review-panel-h", `${height}px`);
-    button.hidden = !count;
-    findEl("#reviews-label").textContent = running ? `Reviews (${running} running)` : `Reviews (${count})`;
-    button.title = open ? "Minimize the Claude review panel (⌃`)" : "Show the Claude review panel (⌃`)";
+    // Always there, like VS Code's terminal toggle: with nothing open it starts a terminal.
+    button.hidden = false;
+    findEl("#reviews-label").textContent = !count ? "Terminal" : running ? `Terminal (${running} running)` : `Terminal (${count})`;
+    button.title = !count ? "Open a terminal in your projects folder (⌃`)" : open ? "Minimize the terminal panel (⌃`)" : "Show the terminal panel (⌃`)";
     button.setAttribute("aria-pressed", String(open));
     // A PR can have a finished tab and a running one; running wins.
     const next = new Map();

@@ -168,11 +168,14 @@ Each row in *Others' PRs* has a line of Claude actions:
 that runs your review skill (Claude Code's built-in `/code-review` by default) on the PR right away, in a terminal panel docked at the bottom of the dashboard.
 You answer the skill's prompts (approve or skip each finding) right there.
 
-- Each review gets its own tab; clicking the button again for the same PR brings its tab forward.
-- **Minimizing:** **▾ Minimize** shrinks the panel to its tab bar (reviews keep running). Click any tab or **▴ Show** to
-  bring it back, or press **⌃`** (Ctrl+backtick). **⤒ Taller** gives the terminal most of the window.
+- **The panel works like VS Code's terminal panel.** A **TERMINAL** header has buttons on the right to add a terminal
+  (＋), kill the selected one, maximize (˄) and hide (✕). Once more than one is open, a list on the right switches between
+  Claude sessions and terminals. Drag the panel's top edge to resize it, or double-click the edge to maximize it.
+- **⌃`** (Ctrl+backtick) shows or hides the panel. With nothing open yet, it opens a terminal in your projects folder,
+  as does **⌃⇧`** or the header's **Terminal** button. Hidden, the panel keeps its header bar; click it to bring the panel back.
+- Each review gets its own entry; clicking the button again for the same PR brings it forward.
 - **Show Claude:** while a PR's session is running, its row's button reads **Show Claude** and jumps to that tab.
-- **Stopping a review:** closing a running review's tab asks first, inside the panel.
+- **Stopping a review or terminal:** killing a running one asks first, inside the panel.
 - **Keys work like VS Code's terminal:**
   - **Shift+Enter** and **⌥Enter** start a new line in Claude's prompt.
   - **Shift+Tab** cycles permission modes.

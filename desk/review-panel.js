@@ -7,12 +7,12 @@ const PANEL_SHARE = 0.45;
 const EXPANDED_SHARE = 0.85;
 const MIN_PANEL_PX = 240;
 const MIN_PAGE_PX = 120;
-// Minimized, the panel shrinks to just its tab bar so reviews stay one click away.
+// Hidden, the panel shrinks to its header so terminals stay one click away.
 const BAR_PX = 36;
 // Replayed when the panel page (re)loads; Claude redraws on resize, so the tail is enough.
 const MAX_BUFFER_CHARS = 2_000_000;
 
-function createReviewPanel({ onChange, onOpenLink }) {
+function createReviewPanel({ onChange, onOpenLink, onNewTerminal }) {
   const sessions = new Map();
   let host = null;
   let view = null;
@@ -20,6 +20,9 @@ function createReviewPanel({ onChange, onOpenLink }) {
   // "hidden" (no reviews), "collapsed" (tab bar only) or "open".
   let mode = "hidden";
   let expanded = false;
+  // Height picked by dragging the top edge; null = the default share of the window.
+  let chosenHeight = null;
+  let drag = null;
   let nextId = 1;
 
   const sendToView = (channel, ...args) => { if (ready && view) view.webContents.send(channel, ...args); };
@@ -27,8 +30,9 @@ function createReviewPanel({ onChange, onOpenLink }) {
   function getPanelHeight() {
     if (mode === "collapsed") return BAR_PX;
     const { height } = host.getContentBounds();
-    const wanted = Math.round(height * (expanded ? EXPANDED_SHARE : PANEL_SHARE));
-    return Math.max(Math.min(MIN_PANEL_PX, height - MIN_PAGE_PX), Math.min(wanted, height - MIN_PAGE_PX));
+    const wanted = expanded ? Math.round(height * EXPANDED_SHARE) : (chosenHeight ?? Math.round(height * PANEL_SHARE));
+    const lowest = chosenHeight !== null && !expanded ? MIN_PANEL_PX / 2 : MIN_PANEL_PX;
+    return Math.max(Math.min(lowest, height - MIN_PAGE_PX), Math.min(wanted, height - MIN_PAGE_PX));
   }
 
   function getStatus() {
@@ -58,7 +62,7 @@ function createReviewPanel({ onChange, onOpenLink }) {
     view = new WebContentsView({
       webPreferences: { contextIsolation: true, sandbox: true, preload: path.join(__dirname, "panel", "preload.js") },
     });
-    view.setBackgroundColor("#101216");
+    view.setBackgroundColor("#181818");
     view.webContents.setWindowOpenHandler(({ url }) => {
       onOpenLink?.(url);
       return { action: "deny" };
@@ -95,8 +99,10 @@ function createReviewPanel({ onChange, onOpenLink }) {
     host.webContents.focus();
   }
 
+  // Like VS Code's ⌃`: with nothing open yet, it opens a terminal.
   function toggle() {
-    if (mode === "open") collapse();
+    if (!sessions.size) onNewTerminal?.();
+    else if (mode === "open") collapse();
     else show();
   }
 
@@ -111,7 +117,7 @@ function createReviewPanel({ onChange, onOpenLink }) {
   }
 
   function describeSession(id, session) {
-    return { id, title: session.title, tip: session.tip, running: session.running };
+    return { id, title: session.title, tip: session.tip, running: session.running, kind: session.kind };
   }
 
   function replayAll() {
@@ -126,7 +132,7 @@ function createReviewPanel({ onChange, onOpenLink }) {
   }
 
   // One session per PR: asking again just brings its tab forward.
-  function startSession({ key, title, tip, file, args, cwd, env }) {
+  function startSession({ key, title, tip, file, args, cwd, env, kind = "review" }) {
     for (const [id, session] of sessions) {
       if (session.key === key && session.running) {
         show();
@@ -136,7 +142,7 @@ function createReviewPanel({ onChange, onOpenLink }) {
     }
     const id = nextId++;
     const proc = pty.spawn(file, args, { name: "xterm-256color", cols: 120, rows: 30, cwd, env });
-    const session = { key, title, tip, proc, running: true, buffer: "" };
+    const session = { key, title, tip, proc, running: true, buffer: "", kind };
     sessions.set(id, session);
     proc.onData(data => {
       session.buffer = (session.buffer + data).slice(-MAX_BUFFER_CHARS);
@@ -182,6 +188,16 @@ function createReviewPanel({ onChange, onOpenLink }) {
       case "close": return closeSession(message.id);
       case "hide": return collapse();
       case "open": return show(false);
+      case "new-terminal": return onNewTerminal?.();
+      case "drag-start":
+        if (Number.isFinite(message.screenY)) drag = { y: message.screenY, height: getPanelHeight() };
+        return undefined;
+      case "drag":
+        if (!drag || !Number.isFinite(message.screenY)) return undefined;
+        chosenHeight = Math.max(MIN_PANEL_PX / 2, drag.height + drag.y - message.screenY);
+        expanded = false;
+        mode = "open";
+        return updateLayout();
       case "expand":
         expanded = !expanded;
         mode = "open";

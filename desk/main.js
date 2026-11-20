@@ -42,7 +42,8 @@ let stopping = false;
 let quitting = false;
 // Folders a review is cloning into right now, so two clicks never pick the same one.
 const pendingClones = new Set();
-const reviewPanel = createReviewPanel({ onChange: sendPanelStatus, onOpenLink: url => openLink(url) });
+const reviewPanel = createReviewPanel({ onChange: sendPanelStatus, onOpenLink: url => openLink(url), onNewTerminal: () => openTerminal() });
+let terminalCount = 0;
 const sessionStore = createSessionStore(
   path.join(app.getPath("userData"), "review-sessions.json"),
   process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"),
@@ -348,6 +349,18 @@ function openFocusedInBrowser() {
   if (win) openExternalSafely(win.webContents.getURL());
 }
 
+// A plain shell in the projects folder, as a tab in the panel (VS Code's ⌃⇧`).
+async function openTerminal() {
+  if (!dashboard) openDashboard();
+  const { reposDir } = await getReviewSettings();
+  const cwd = fs.existsSync(reposDir) ? reposDir : os.homedir();
+  terminalCount += 1;
+  reviewPanel.startSession({
+    key: `terminal:${terminalCount}`, title: terminalCount > 1 ? `Terminal ${terminalCount}` : "Terminal", kind: "terminal",
+    tip: `Your shell in ${cwd}`, file: resolveLoginShell(), args: ["-il"], cwd, env: buildPtyEnv(process.env),
+  });
+}
+
 function checkNow() {
   net.request({ method: "POST", url: `${SERVER}/api/refresh`, headers: { "X-PR-Buddy": "1" } }).on("error", () => {}).end();
 }
@@ -487,7 +500,8 @@ if (!app.requestSingleInstanceLock()) {
       { label: "File", submenu: [{ role: "close" }] },
       { role: "editMenu" },
       { label: "View", submenu: [
-        { label: "Show or Minimize Claude Reviews", accelerator: "Ctrl+`", click: () => reviewPanel.toggle() },
+        { label: "Show or Minimize Terminal Panel", accelerator: "Ctrl+`", click: () => reviewPanel.toggle() },
+        { label: "New Terminal", accelerator: "Ctrl+Shift+`", click: () => openTerminal() },
         { type: "separator" },
         { role: "reload" },
         { label: "Back", accelerator: "CmdOrCtrl+[", click: () => goHistory(-1) },

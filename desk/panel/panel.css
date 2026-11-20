@@ -1,34 +1,60 @@
+/* Laid out like VS Code's terminal panel (Dark Modern colours). */
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
 body {
-  display: flex; flex-direction: column; background: #101216; color: #d7dae0; overflow: hidden;
-  font: 12.5px/1.4 -apple-system, system-ui, sans-serif; border-top: 1px solid #2a2e36;
+  --bg: #181818; --border: #2b2b2b; --fg: #cccccc; --muted: #9d9d9d; --hover: #ffffff1a; --accent: #0078d4; --selected: #04395e;
+  display: flex; flex-direction: column; background: var(--bg); color: var(--fg); overflow: hidden; position: relative;
+  font: 13px/1.4 -apple-system, system-ui, sans-serif; border-top: 1px solid var(--border);
 }
-.bar { display: flex; align-items: center; gap: 4px; padding: 4px 6px; background: #171a20; border-bottom: 1px solid #2a2e36; }
-.brand { display: flex; align-items: center; gap: 6px; padding: 0 10px 0 4px; color: #e8b39c; font-weight: 600; white-space: nowrap; border-right: 1px solid #2a2e36; margin-right: 4px; }
-.claude-mark { width: 15px; height: 15px; }
-.tabs { display: flex; gap: 4px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-button { font: inherit; color: inherit; background: none; border: 1px solid transparent; border-radius: 6px; cursor: pointer; }
-.tab { display: flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; white-space: nowrap; color: #9aa0ab; }
-.tab:hover { background: #20242c; }
-.tab[aria-selected="true"] { background: #262b34; color: #f1f3f6; border-color: #343a45; }
-.dot { width: 7px; height: 7px; border-radius: 50%; background: #4fb477; flex: none; animation: pulse 1.6s ease-in-out infinite; }
+button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; padding: 0; }
+svg { width: 16px; height: 16px; fill: currentColor; flex: none; }
+
+.sash { position: absolute; top: 0; left: 0; right: 0; height: 5px; cursor: ns-resize; z-index: 5; }
+.sash:hover, .sash.dragging { background: var(--accent); }
+body.collapsed .sash { display: none; }
+
+.bar { display: flex; align-items: center; height: 35px; flex: none; padding: 0 8px 0 12px; gap: 10px; }
+.title {
+  height: 100%; padding: 0 2px; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: #e7e7e7;
+  border-bottom: 1px solid var(--accent);
+}
+body.collapsed .title { color: var(--muted); border-bottom-color: transparent; }
+.title:hover { color: #fff; }
+.summary { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.spacer { flex: 1; }
+.actions { display: flex; align-items: center; gap: 2px; }
+.icon { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 5px; color: var(--fg); }
+.icon:hover { background: var(--hover); }
+.icon[hidden] { display: none; }
+.icon:disabled { opacity: .4; cursor: default; background: none; }
+.divider { width: 1px; height: 16px; background: var(--border); margin: 0 4px; }
+
+.body { flex: 1; min-height: 0; display: flex; }
+body.collapsed .body, body.collapsed .confirm { display: none; }
+.terms { flex: 1; min-width: 0; position: relative; }
+.term { position: absolute; inset: 4px 4px 4px 16px; }
+.term[hidden] { display: none; }
+
+/* The terminal list on the right, shown once there's more than one (as in VS Code). */
+.list { width: 200px; flex: none; border-left: 1px solid var(--border); overflow-y: auto; padding: 2px 0; scrollbar-width: thin; }
+body.single .list { display: none; }
+.tab { display: flex; align-items: center; gap: 6px; width: 100%; height: 22px; padding: 0 6px 0 10px; text-align: left; color: var(--fg); white-space: nowrap; }
+.tab:hover { background: var(--hover); }
+.tab[aria-selected="true"] { background: var(--selected); color: #fff; outline: 1px solid var(--accent); outline-offset: -1px; }
+.tab .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tab .kind { width: 14px; height: 14px; color: var(--muted); }
+.tab .dot { width: 6px; height: 6px; border-radius: 50%; background: #3fb26f; flex: none; animation: pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .35; } }
 .tab.finished .dot { background: #6b7280; animation: none; }
-.tab .x { padding: 1px 6px; border-radius: 4px; color: #8a909b; }
-.tab .x:hover { background: #3a404b; color: #fff; }
-.tool { padding: 3px 10px; color: #9aa0ab; white-space: nowrap; }
-.tool:hover { background: #262b34; color: #fff; }
-.terms { flex: 1; min-height: 0; position: relative; }
-.term { position: absolute; inset: 6px 4px 4px 10px; }
-.term[hidden] { display: none; }
-body.collapsed .terms, body.collapsed .confirm { display: none; }
-body.collapsed .bar { border-bottom: none; }
-.bar { height: 36px; flex: none; }
-.confirm { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: #2a1d1d; border-bottom: 1px solid #4a2c2c; color: #f1d4d4; }
+.tab .x { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 4px; visibility: hidden; }
+.tab .x svg { width: 14px; height: 14px; }
+.tab:hover .x, .tab[aria-selected="true"] .x { visibility: visible; }
+.tab .x:hover { background: var(--hover); }
+
+.confirm { display: flex; align-items: center; gap: 8px; padding: 6px 12px; background: #3a1d1d; border-bottom: 1px solid #5a2c2c; color: #f1d4d4; }
 .confirm[hidden] { display: none; }
 .confirm span { flex: 1; }
-.confirm button { padding: 3px 10px; border-color: #4a4f5a; }
-.confirm button:hover { background: #262b34; }
+.confirm button { padding: 3px 10px; border: 1px solid #5a5f6a; border-radius: 4px; }
+.confirm button:hover { background: var(--hover); }
 .confirm .danger { background: #a3333d; border-color: #a3333d; color: #fff; }
 .confirm .danger:hover { background: #bd3c47; }

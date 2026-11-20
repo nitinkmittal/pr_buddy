@@ -17,4 +17,7 @@ contextBridge.exposeInMainWorld("prBuddyPanel", {
   hide: () => ipcRenderer.send("panel", { type: "hide" }),
   open: () => ipcRenderer.send("panel", { type: "open" }),
   expand: () => ipcRenderer.send("panel", { type: "expand" }),
+  newTerminal: () => ipcRenderer.send("panel", { type: "new-terminal" }),
+  dragStart: screenY => ipcRenderer.send("panel", { type: "drag-start", screenY }),
+  drag: screenY => ipcRenderer.send("panel", { type: "drag", screenY }),
 });
