@@ -928,6 +928,10 @@ async function claimReview(button) {
   for (;;) {
     const result = await callExtension("claim", { prId: id, force });
     if (result?.status === "ok") return true;
+    if (result?.status === "elsewhere") {
+      await showMessage("Claude is already reviewing this PR in another VS Code window. Switch to that window to continue.");
+      return false;
+    }
     if (result?.status === "claimed" && !force) {
       if (!(await askConfirm(`${describeClaims(result.claims || [])} just started reviewing this PR. Review it anyway?`, "Review anyway"))) return false;
       force = true;
@@ -973,7 +977,7 @@ async function startClaudeReview(button) {
   setStartingLabel(url, "Checking…");
   if (!settings?.claude_review) await loadSettings().catch(() => {});
   if (!(await claimReview(button))) {
-    setStartingLabel(url, "Skipped: a teammate is on it", 3000);
+    setStartingLabel(url, "Skipped", 3000);
     return;
   }
   setStartingLabel(url, "Starting…");

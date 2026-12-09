@@ -15,6 +15,7 @@ const { countAttention, listNeedsYou } = require("../media/logic");
 // repo: private repos and posting the "started reviewing" comment; read:org: review requests sent to your teams.
 const SCOPES = ["repo", "read:org"];
 const FILE_WATCH_MS = 1000;
+const REVIEW_ELSEWHERE = "Claude is already reviewing this PR in another VS Code window. Switch to that window to continue.";
 const MAX_ALERTS = 5;
 const EVENT_LABELS = {
   review_requested: ["👀", "Review requested"],
@@ -106,6 +107,11 @@ function activate(context) {
     const mine = new Set(here.map(session => session.key));
     const elsewhere = coordination.listReviewsElsewhere().filter(url => !mine.has(url)).map(key => ({ key, running: true, elsewhere: true }));
     return [...here, ...elsewhere];
+  }
+
+  // Checked by the extension, not just the page, so two windows clicking at once can't both start.
+  function checkReviewElsewhere(url) {
+    return !claude.listSessions().some(session => session.key === url) && coordination.listReviewsElsewhere().includes(url);
   }
 
   function publishSessions() {
@@ -239,6 +245,7 @@ function activate(context) {
       case "claim": {
         // Only PRs on the dashboard, so this can't comment anywhere else.
         if (typeof message.prId !== "string" || !poller.findPr(message.prId)) return { error: "That PR isn't on your dashboard." };
+        if (checkReviewElsewhere(poller.findPr(message.prId).url)) return { status: "elsewhere" };
         try {
           return await poller.claimReview(message.prId, message.force === true);
         } catch (err) {
@@ -250,6 +257,7 @@ function activate(context) {
       case "clearEvents":
         return poller.clearEvents();
       case "startReview":
+        if (checkReviewElsewhere(String(message.url))) return { ok: false, error: REVIEW_ELSEWHERE };
         return claude.startReview(String(message.url), { fresh: message.fresh === true, run: message.run !== false });
       case "showReview":
         return claude.showReview(String(message.url));
