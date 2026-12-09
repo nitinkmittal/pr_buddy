@@ -12,7 +12,8 @@ npm run package
 code --install-extension dist/pr-buddy.vsix
 ```
 
-Or use **Extensions: Install from VSIX…** in VS Code. Then click **Sign in to PR Buddy** in the status bar.
+If `code` isn't found, run **Shell Command: Install 'code' command in PATH** from VS Code's Command Palette, or use
+**Extensions: Install from VSIX…** instead. Then click **Sign in to PR Buddy** in the status bar.
 
 ## Use
 
