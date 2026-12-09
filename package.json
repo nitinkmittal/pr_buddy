@@ -34,7 +34,8 @@
     "media/themes.css",
     "media/icon.png",
     "media/bot.svg",
-    "media/claude.svg"
+    "media/claude.svg",
+    "LICENSE"
   ],
   "activationEvents": [
     "onStartupFinished",
