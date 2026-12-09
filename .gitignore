@@ -4,5 +4,3 @@ data/
 dist/
 .DS_Store
 certs/*.crt
-desk/node_modules/
-desk/dist/
