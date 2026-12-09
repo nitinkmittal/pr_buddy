@@ -46,8 +46,20 @@ test("listing prunes sessions that are gone", () => {
   createClaudeSession(ID);
   store.saveSession(URL, ID, REPO_DIR);
   store.saveSession("https://github.com/o/r/pull/10", "11111111-2222-4333-8444-555555555555", REPO_DIR);
+  const saved = JSON.parse(fs.readFileSync(file, "utf8"));
+  saved["https://github.com/o/r/pull/10"].updatedAt = "2020-01-01T00:00:00.000Z";
+  fs.writeFileSync(file, JSON.stringify(saved));
   assert.deepStrictEqual(store.listResumable(), [URL]);
   assert.deepStrictEqual(Object.keys(JSON.parse(fs.readFileSync(file, "utf8"))), [URL]);
+});
+
+test("a just-started session isn't pruned before Claude saves its file", () => {
+  const file = path.join(ROOT, "sessions.json");
+  const store = createSessionStore(file, CLAUDE_DIR);
+  store.saveSession(URL, ID, REPO_DIR);
+  assert.deepStrictEqual(store.listResumable(), []);
+  createClaudeSession(ID);
+  assert.deepStrictEqual(store.listResumable(), [URL]);
 });
 
 test("a corrupt store file is treated as empty", () => {

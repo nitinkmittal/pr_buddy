@@ -2,6 +2,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
+const PRUNE_GRACE_MS = 24 * 60 * 60 * 1000;
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 // Claude keeps each session at <config>/projects/<encoded folder>/<id>.jsonl; one scan finds them all.
@@ -53,13 +54,15 @@ function createSessionStore(file, claudeDir) {
   }
 
   // Also drops entries whose session is gone, so the file doesn't grow forever.
+  // A new entry is kept a while: Claude writes its session file only after it starts.
   function listResumable() {
     const all = readAll();
     const ids = listSessionIds(claudeDir);
-    const kept = Object.fromEntries(Object.entries(all).filter(([, saved]) =>
-      saved && SESSION_ID.test(String(saved.sessionId)) && ids.has(saved.sessionId) && fs.existsSync(String(saved.cwd))));
+    const checkResumable = saved => saved && SESSION_ID.test(String(saved.sessionId)) && ids.has(saved.sessionId) && fs.existsSync(String(saved.cwd));
+    const checkNew = saved => saved && Date.now() - Date.parse(saved.updatedAt) < PRUNE_GRACE_MS;
+    const kept = Object.fromEntries(Object.entries(all).filter(([, saved]) => checkResumable(saved) || checkNew(saved)));
     if (Object.keys(kept).length !== Object.keys(all).length) writeAll(kept);
-    return Object.keys(kept);
+    return Object.keys(kept).filter(url => checkResumable(kept[url]));
   }
 
   return { getSession, saveSession, listResumable };

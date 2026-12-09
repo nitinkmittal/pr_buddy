@@ -877,25 +877,24 @@ async function saveClaudeSettings() {
   return true;
 }
 
-// Teammates' "started reviewing" comments that are recent enough to skip the PR for; mine are listed apart.
+// Teammates' "started reviewing" comments that are recent enough to skip the PR for.
 function getActiveClaims(pr) {
   const minutes = settings?.claude_review?.claim_minutes ?? 30;
   const viewer = state?.viewer?.login;
   const recent = (pr.review_claims || []).filter(c => Date.now() - Date.parse(c.at) < minutes * 60000);
-  return { others: recent.filter(c => c.login !== viewer), mine: recent.some(c => c.login === viewer) };
+  return { others: recent.filter(c => c.login !== viewer) };
 }
 
 function describeClaims(claims) {
   return claims.map(c => `${c.login} (${formatRelativeTime(c.at)})`).join(", ");
 }
 
+// Your own review shows as "Show Claude" while its terminal is open, so only teammates get a tag.
 function renderClaim(pr) {
-  const { others, mine } = getActiveClaims(pr);
-  if (others.length) {
-    const names = others.map(c => c.login).join(", ");
-    return `<span class="claim-tag" title="Started reviewing: ${escapeHtml(describeClaims(others))}">👀 ${escapeHtml(names)} reviewing</span>`;
-  }
-  return mine ? `<span class="claim-tag mine" title="You posted a “started reviewing” comment">👀 you're reviewing</span>` : "";
+  const { others } = getActiveClaims(pr);
+  if (!others.length) return "";
+  const names = others.map(c => c.login).join(", ");
+  return `<span class="claim-tag" title="Started reviewing: ${escapeHtml(describeClaims(others))}">👀 ${escapeHtml(names)} reviewing</span>`;
 }
 
 // Asks GitHub (fresh) whether a teammate just started; posts our comment unless they did. False = don't review.
