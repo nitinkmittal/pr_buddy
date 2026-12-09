@@ -156,3 +156,7 @@ To try changes, open this folder in VS Code and press F5 (Extension Development 
 | `src/claude-terminals.js`, `src/review.js` | Claude reviews in VS Code terminals |
 | `src/views.js`, `media/` | The dashboard and side bar pages |
 | `media/logic.js` | Which PRs need you; shared by the pages and the status bar |
+
+## License
+
+[MIT](LICENSE) © nitinkmittal <nitinmittal243@gmail.com>
