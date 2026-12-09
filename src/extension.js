@@ -10,6 +10,7 @@ const { createSessionStore } = require("./review-sessions");
 const { DISPLAY_ONLY_KEYS, EVENT_TYPES, SOUNDS, SettingsError, createSettingsStore, readJson, writeJsonAtomic } = require("./settings");
 const { createViews } = require("./views");
 const { HEARTBEAT_MS, createWindowCoordination } = require("./window-coordination");
+const { findNewerVersion } = require("./updates");
 const { countAttention, listNeedsYou } = require("../media/logic");
 
 // repo: private repos and posting the "started reviewing" comment; read:org: review requests sent to your teams.
@@ -117,6 +118,8 @@ function activate(context) {
   function publishSessions() {
     views?.postAll({ type: "reviews", sessions: listAllSessions() });
   }
+
+  claude.adoptOpenTerminals();
 
   const statusItem = vscode.window.createStatusBarItem("prBuddy.status", vscode.StatusBarAlignment.Left, 50);
   statusItem.name = "PR Buddy";
@@ -305,9 +308,21 @@ function activate(context) {
   updateLeadership();
   // Files from the old shared-file coordination.
   for (const name of ["leader.json", "focus.json", "open-reviews.json"]) fs.rmSync(path.join(dir, name), { force: true });
+  // A newer PR Buddy installed while this window runs: point to VS Code's own Restart Extensions, the only restart
+  // that loads the new version (once per version).
+  let offeredVersion = null;
+  function checkForUpdate() {
+    const newer = findNewerVersion(context.extensionPath, context.extension.id, context.extension.packageJSON.version);
+    if (!newer || newer === offeredVersion) return;
+    offeredVersion = newer;
+    vscode.window.showInformationMessage(`PR Buddy was updated to ${newer}. Click Restart Extensions in the Extensions view to use it; your editors and terminals stay open.`, "Show me")
+      .then(choice => { if (choice === "Show me") vscode.commands.executeCommand("workbench.extensions.search", "@restartrequired"); });
+  }
+
   const heartbeatTimer = setInterval(() => {
     coordination.sendHeartbeat();
     updateLeadership();
+    checkForUpdate();
   }, HEARTBEAT_MS);
   context.subscriptions.push({
     dispose: () => {

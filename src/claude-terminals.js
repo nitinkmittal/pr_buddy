@@ -10,6 +10,8 @@ const {
 } = require("./review");
 
 const CLONE_RESERVE_MS = 10 * 60 * 1000;
+// Set on each review terminal, so PR Buddy finds its terminals again after the extensions restart.
+const PR_URL_ENV = "PR_BUDDY_PR_URL";
 
 function getOriginRemote(dir) {
   return new Promise(resolve => {
@@ -100,7 +102,7 @@ function createClaudeTerminals({ sessionStore, loadSettings, iconPath, onChange 
       // A restored terminal wouldn't run Claude again, so don't bring it back after a reload.
       isTransient: true,
       // Set if VS Code itself was started from a Claude session; Claude would refuse to start nested.
-      env: { CLAUDECODE: null },
+      env: { CLAUDECODE: null, [PR_URL_ENV]: pr.url },
       location: review.openIn === "editor" ? vscode.TerminalLocation.Editor : vscode.TerminalLocation.Panel,
     });
     terminals.set(pr.url, terminal);
@@ -108,6 +110,15 @@ function createClaudeTerminals({ sessionStore, loadSettings, iconPath, onChange 
     if (!saved) sessionStore.saveSession(pr.url, sessionId, folder);
     onChange();
     return { ok: true, folder, resumed: Boolean(saved), cloning: Boolean(clone), opened: !run, mode: review.openIn };
+  }
+
+  // Terminals opened before the extensions restarted (e.g. after an update) are still running Claude.
+  function adoptOpenTerminals() {
+    for (const terminal of vscode.window.terminals) {
+      const pr = parsePullUrl(terminal.creationOptions?.env?.[PR_URL_ENV] || "");
+      if (pr && terminal.exitStatus === undefined && !terminals.has(pr.url)) terminals.set(pr.url, terminal);
+    }
+    if (terminals.size) onChange();
   }
 
   const subscription = vscode.window.onDidCloseTerminal(closed => {
@@ -119,7 +130,7 @@ function createClaudeTerminals({ sessionStore, loadSettings, iconPath, onChange 
     }
   });
 
-  return { startReview, showReview, listSessions, listResumable: () => sessionStore.listResumable(), dispose: () => subscription.dispose() };
+  return { startReview, showReview, listSessions, adoptOpenTerminals, listResumable: () => sessionStore.listResumable(), dispose: () => subscription.dispose() };
 }
 
 module.exports = { createClaudeTerminals };

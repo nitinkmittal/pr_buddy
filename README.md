@@ -51,9 +51,14 @@ which events to be notified about, quiet hours, and a GitHub Enterprise endpoint
 
 ```bash
 npm test
+npm run package
 ```
 
 Press F5 in VS Code to run the extension from source. There are no npm dependencies.
+
+Each `npm run package` build gets its own version (the patch number is the build time). After you install a new build,
+every open VS Code window shows "PR Buddy was updated"; **Show me** opens VS Code's **Restart Extensions**, which
+switches that window to the new build without closing editors or Claude terminals.
 
 ## License
 

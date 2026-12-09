@@ -27,6 +27,7 @@
     "src/settings.js",
     "src/review.js",
     "src/review-sessions.js",
+    "src/updates.js",
     "media/app.js",
     "media/logic.js",
     "media/index.html",
@@ -99,6 +100,6 @@
   },
   "scripts": {
     "test": "node --test \"src/**/*.test.js\"",
-    "package": "mkdir -p dist && npx --yes @vscode/vsce@3 package -o dist/pr-buddy.vsix"
+    "package": "node src/package-extension.js"
   }
 }
