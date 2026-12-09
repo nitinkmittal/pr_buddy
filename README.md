@@ -34,6 +34,14 @@ resumes the same conversation.
 By default it also posts a short "started reviewing" comment on the PR, so teammates who use PR Buddy can see you're on
 it. You can turn that off in the Claude settings, where you also pick the skill, model and permission mode.
 
+PR Buddy doesn't sign in to Claude. The terminal runs your normal login shell, so `claude` uses whatever you already
+use: your Claude account (run `claude`, then `/login`, once) or an `ANTHROPIC_API_KEY` set in your shell profile. If
+you aren't signed in, Claude asks in the terminal. PR Buddy never sees or stores the credential.
+
+Two GitHub accounts may be involved. PR Buddy reads PRs and posts its "started reviewing" comment with VS Code's
+GitHub sign-in. The review itself runs `gh` and `git` as your command-line login, so any comments Claude posts come
+from the account `gh` has active.
+
 ## Settings
 
 Open **Settings** in the dashboard. The useful ones: how often to check (default 60 seconds), which repos to watch,
