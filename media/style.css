@@ -195,6 +195,7 @@ select { cursor: pointer; }
 .claude-review.claimed { color: var(--muted); background: transparent; border-color: var(--border); font-weight: 500; }
 .claude-review.claimed .claude-mark { filter: grayscale(1); opacity: .6; }
 .claim-tag { font-size: 11.5px; font-weight: 600; padding: 1px 8px; border-radius: 9px; color: color-mix(in srgb, #c98a00 75%, var(--text)); background: color-mix(in srgb, #e0a000 16%, transparent); }
+.claim-tag.mine { color: var(--muted); background: transparent; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; }
 .command-preview code { word-break: break-all; }
 #claude-form > .hint { margin: -6px 0 0; }
 input.narrow { width: 5.5em; }

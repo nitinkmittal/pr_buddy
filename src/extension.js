@@ -93,8 +93,23 @@ function activate(context) {
     sessionStore,
     loadSettings: settingsStore.loadSettings,
     iconPath: vscode.Uri.file(path.join(context.extensionPath, "media", "claude.svg")),
-    onChange: () => views?.postAll({ type: "reviews", sessions: claude.listSessions() }),
+    onChange: () => {
+      coordination.publishReviews(claude.listSessions().map(session => session.key));
+      publishSessions();
+    },
   });
+
+  // This window's terminals, plus reviews open in other VS Code windows (shown, but not controllable from here).
+  function listAllSessions() {
+    const here = claude.listSessions();
+    const mine = new Set(here.map(session => session.key));
+    const elsewhere = coordination.listReviewsElsewhere().filter(url => !mine.has(url)).map(key => ({ key, running: true, elsewhere: true }));
+    return [...here, ...elsewhere];
+  }
+
+  function publishSessions() {
+    views?.postAll({ type: "reviews", sessions: listAllSessions() });
+  }
 
   const statusItem = vscode.window.createStatusBarItem("prBuddy.status", vscode.StatusBarAlignment.Left, 50);
   statusItem.name = "PR Buddy";
@@ -173,6 +188,7 @@ function activate(context) {
     renderStatus(poller.buildPublicState());
   });
   watchFile(refreshFile, () => { if (isLeader) poller.requestRefresh(); });
+  watchFile(coordination.reviewsFile, publishSessions);
 
   function requestRefresh() {
     if (isLeader) poller.requestRefresh();
@@ -186,7 +202,7 @@ function activate(context) {
   async function handleMessage(message) {
     switch (message.type) {
       case "ready":
-        return { state: poller.buildPublicState(), ui, sessions: claude.listSessions(), resumable: claude.listResumable() };
+        return { state: poller.buildPublicState(), ui, sessions: listAllSessions(), resumable: claude.listResumable() };
       case "getSettings":
         return { settings: settingsStore.loadSettings(), event_types: EVENT_TYPES, sounds: SOUNDS };
       case "saveSettings": {
@@ -253,7 +269,11 @@ function activate(context) {
   );
   if (vscode.window.state.focused) coordination.markFocused();
   updateLeadership();
-  const leaderTimer = setInterval(updateLeadership, LEADER_CHECK_MS);
+  const leaderTimer = setInterval(() => {
+    updateLeadership();
+    const open = claude.listSessions().map(session => session.key);
+    if (open.length) coordination.publishReviews(open);
+  }, LEADER_CHECK_MS);
   context.subscriptions.push({
     dispose: () => {
       clearInterval(leaderTimer);

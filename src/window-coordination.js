@@ -8,6 +8,7 @@ const LEADER_STALE_MS = 60000;
 function createWindowCoordination(dir, windowId, { now = Date.now } = {}) {
   const leaderFile = path.join(dir, "leader.json");
   const focusFile = path.join(dir, "focus.json");
+  const reviewsFile = path.join(dir, "open-reviews.json");
 
   // True if this window should check GitHub: nobody else is, or the one that was has gone quiet.
   function claimLeadership() {
@@ -29,13 +30,30 @@ function createWindowCoordination(dir, windowId, { now = Date.now } = {}) {
     return focused ? focused === windowId : isLeader;
   }
 
+  // Each window lists the PRs it has a Claude terminal open for; republished on a timer so a crashed window's list expires.
+  function publishReviews(urls) {
+    const all = readJson(reviewsFile, {});
+    const fresh = Object.fromEntries(Object.entries(all).filter(([id, entry]) => id !== windowId && now() - (Number(entry?.at) || 0) <= LEADER_STALE_MS));
+    if (urls.length) fresh[windowId] = { at: now(), urls };
+    writeJsonAtomic(reviewsFile, fresh);
+  }
+
+  function listReviewsElsewhere() {
+    const all = readJson(reviewsFile, {});
+    const urls = Object.entries(all)
+      .filter(([id, entry]) => id !== windowId && now() - (Number(entry?.at) || 0) <= LEADER_STALE_MS && Array.isArray(entry?.urls))
+      .flatMap(([, entry]) => entry.urls);
+    return [...new Set(urls.filter(url => typeof url === "string"))];
+  }
+
   function releaseWindow() {
     for (const file of [leaderFile, focusFile]) {
       if (readJson(file, null)?.id === windowId) fs.rmSync(file, { force: true });
     }
+    publishReviews([]);
   }
 
-  return { claimLeadership, markFocused, checkAlertsHere, releaseWindow };
+  return { claimLeadership, markFocused, checkAlertsHere, publishReviews, listReviewsElsewhere, releaseWindow, reviewsFile };
 }
 
 module.exports = { createWindowCoordination, LEADER_STALE_MS };

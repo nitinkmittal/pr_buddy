@@ -332,7 +332,7 @@ const CLAUDE_MARK = '<svg class="claude-mark" viewBox="0 0 100 100" aria-hidden=
 
 // PR URLs whose earlier Claude session can be resumed.
 let resumableReviews = new Set();
-// PR URL -> true while its review terminal is open.
+// PR URL -> "here" while its review terminal is open in this window, "elsewhere" if in another VS Code window.
 let panelSessions = new Map();
 // PR URL -> label shown while a review is starting, so a re-render can't reset the button mid-start.
 const startingReviews = new Map();
@@ -342,6 +342,9 @@ function renderClaudeLine(pr) {
   const starting = startingReviews.get(pr.url);
   const line = inner => `<div class="claude-line">${inner}</div>`;
   if (starting) return line(`<button type="button" class="claude-review" disabled>${CLAUDE_MARK}<span>${escapeHtml(starting)}</span></button>`);
+  if (panelSessions.get(pr.url) === "elsewhere") {
+    return line(`<span class="claim-tag mine" title="Switch to that window to see Claude's terminal">${CLAUDE_MARK} Claude is reviewing this in another VS Code window</span>`);
+  }
   if (panelSessions.get(pr.url)) {
     return line(`<button type="button" class="claude-review running" data-show-review="${escapeHtml(getSafeUrl(pr.url))}" title="Bring this PR's Claude terminal forward">${CLAUDE_MARK}<span>Show Claude</span></button>`
       + `<span class="claude-note">open in a terminal</span>`);
@@ -990,9 +993,11 @@ function selectTab(tab) {
 }
 
 function applySessions(sessions = []) {
-  // A PR can have a finished terminal and a running one; running wins.
+  // A terminal in this window wins over the same PR open in another window.
   const next = new Map();
-  sessions.forEach(session => next.set(session.key, Boolean(next.get(session.key) || session.running)));
+  sessions.filter(session => session.running).forEach(session => {
+    if (next.get(session.key) !== "here") next.set(session.key, session.elsewhere ? "elsewhere" : "here");
+  });
   const changed = next.size !== panelSessions.size || [...next].some(([key, running]) => panelSessions.get(key) !== running);
   panelSessions = next;
   if (changed) {
