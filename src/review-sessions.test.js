@@ -30,7 +30,7 @@ test("a session exists only once Claude has saved it", () => {
 });
 
 test("saved sessions are resumable only while Claude's file and the folder exist", () => {
-  const store = createSessionStore(path.join(ROOT, "sessions.json"), CLAUDE_DIR);
+  const store = createSessionStore(path.join(ROOT, "sessions"), CLAUDE_DIR);
   store.saveSession(URL, ID, REPO_DIR);
   assert.strictEqual(store.getSession(URL), null);
   createClaudeSession(ID);
@@ -40,30 +40,57 @@ test("saved sessions are resumable only while Claude's file and the folder exist
   assert.strictEqual(store.getSession(URL), null);
 });
 
-test("listing prunes sessions that are gone", () => {
-  const file = path.join(ROOT, "sessions.json");
-  const store = createSessionStore(file, CLAUDE_DIR);
+test("listing prunes sessions that are gone, after a grace period", () => {
+  const dir = path.join(ROOT, "sessions");
+  let now = Date.now();
+  const store = createSessionStore(dir, CLAUDE_DIR, { now: () => now });
   createClaudeSession(ID);
   store.saveSession(URL, ID, REPO_DIR);
   store.saveSession("https://github.com/o/r/pull/10", "11111111-2222-4333-8444-555555555555", REPO_DIR);
-  const saved = JSON.parse(fs.readFileSync(file, "utf8"));
-  saved["https://github.com/o/r/pull/10"].updatedAt = "2020-01-01T00:00:00.000Z";
-  fs.writeFileSync(file, JSON.stringify(saved));
   assert.deepStrictEqual(store.listResumable(), [URL]);
-  assert.deepStrictEqual(Object.keys(JSON.parse(fs.readFileSync(file, "utf8"))), [URL]);
+  assert.strictEqual(fs.readdirSync(dir).length, 2);
+  now += 25 * 60 * 60 * 1000;
+  assert.deepStrictEqual(store.listResumable(), [URL]);
+  assert.strictEqual(fs.readdirSync(dir).length, 1);
 });
 
 test("a just-started session isn't pruned before Claude saves its file", () => {
-  const file = path.join(ROOT, "sessions.json");
-  const store = createSessionStore(file, CLAUDE_DIR);
+  const store = createSessionStore(path.join(ROOT, "sessions"), CLAUDE_DIR);
   store.saveSession(URL, ID, REPO_DIR);
   assert.deepStrictEqual(store.listResumable(), []);
   createClaudeSession(ID);
   assert.deepStrictEqual(store.listResumable(), [URL]);
 });
 
-test("a corrupt store file is treated as empty", () => {
-  const file = path.join(ROOT, "sessions.json");
-  fs.writeFileSync(file, "{not json");
-  assert.deepStrictEqual(createSessionStore(file, CLAUDE_DIR).listResumable(), []);
+test("windows saving sessions for different PRs at once don't overwrite each other", () => {
+  const dir = path.join(ROOT, "sessions");
+  const a = createSessionStore(dir, CLAUDE_DIR);
+  const b = createSessionStore(dir, CLAUDE_DIR);
+  const ID2 = "11111111-2222-4333-8444-555555555555";
+  createClaudeSession(ID);
+  createClaudeSession(ID2);
+  a.saveSession(URL, ID, REPO_DIR);
+  b.saveSession("https://github.com/o/r/pull/10", ID2, REPO_DIR);
+  assert.deepStrictEqual(a.listResumable().sort(), [URL, "https://github.com/o/r/pull/10"].sort());
+});
+
+test("the old single sessions file is split into per-PR files once", () => {
+  const legacyFile = path.join(ROOT, "review-sessions.json");
+  fs.writeFileSync(legacyFile, JSON.stringify({ [URL]: { sessionId: ID, cwd: REPO_DIR, updatedAt: new Date().toISOString() } }));
+  createClaudeSession(ID);
+  const store = createSessionStore(path.join(ROOT, "sessions"), CLAUDE_DIR, { legacyFile });
+  assert.ok(!fs.existsSync(legacyFile));
+  assert.strictEqual(store.getSession(URL).sessionId, ID);
+  assert.deepStrictEqual(store.listResumable(), [URL]);
+});
+
+test("corrupt or misplaced session files are ignored and removed", () => {
+  const dir = path.join(ROOT, "sessions");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "junk.json"), "{not json");
+  fs.writeFileSync(path.join(dir, "wrong.json"), JSON.stringify({ url: URL, sessionId: ID, cwd: REPO_DIR, updatedAt: "2020-01-01T00:00:00Z" }));
+  createClaudeSession(ID);
+  const store = createSessionStore(dir, CLAUDE_DIR);
+  assert.deepStrictEqual(store.listResumable(), []);
+  assert.deepStrictEqual(fs.readdirSync(dir), []);
 });

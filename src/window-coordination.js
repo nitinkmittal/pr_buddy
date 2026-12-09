@@ -1,59 +1,90 @@
-// Every VS Code window runs PR Buddy; files in its global storage make one window check GitHub and one window alert.
+// Every VS Code window runs PR Buddy. Each window writes only its own file in windows/, and every window reads them all,
+// so no two windows ever write the same file and nothing needs a lock.
 const fs = require("node:fs");
 const path = require("node:path");
 const { readJson, writeJsonAtomic } = require("./settings");
 
-const LEADER_STALE_MS = 60000;
+// A window that hasn't rewritten its file for this long is gone (closed, crashed or hung).
+const WINDOW_STALE_MS = 30000;
+const HEARTBEAT_MS = 10000;
+const WINDOW_ID = /^[A-Za-z0-9-]{1,64}$/;
 
 function createWindowCoordination(dir, windowId, { now = Date.now } = {}) {
-  const leaderFile = path.join(dir, "leader.json");
-  const focusFile = path.join(dir, "focus.json");
-  const reviewsFile = path.join(dir, "open-reviews.json");
+  if (!WINDOW_ID.test(windowId)) throw new Error("Bad window id");
+  const windowsDir = path.join(dir, "windows");
+  const ownFile = path.join(windowsDir, `${windowId}.json`);
+  const own = { startedAt: now(), heartbeat: now(), focusedAt: 0, openReviews: [] };
 
-  // True if this window should check GitHub: nobody else is, or the one that was has gone quiet.
-  function claimLeadership() {
-    const leader = readJson(leaderFile, null);
-    const free = !leader?.id || leader.id === windowId || now() - (Number(leader.at) || 0) > LEADER_STALE_MS;
-    if (!free) return false;
-    writeJsonAtomic(leaderFile, { id: windowId, at: now() });
-    // Two windows starting at once both write; only the last one keeps the job.
-    return readJson(leaderFile, null)?.id === windowId;
+  function writeOwn() {
+    own.heartbeat = now();
+    writeJsonAtomic(ownFile, own);
+  }
+
+  // Live windows, this one included even before its file is written.
+  function listLiveWindows() {
+    let names = [];
+    try {
+      names = fs.readdirSync(windowsDir).filter(name => name.endsWith(".json"));
+    } catch { /* no windows yet */ }
+    const windows = new Map([[windowId, own]]);
+    for (const name of names) {
+      const id = name.slice(0, -5);
+      if (id === windowId || !WINDOW_ID.test(id)) continue;
+      const entry = readJson(path.join(windowsDir, name), null);
+      if (entry && now() - (Number(entry.heartbeat) || 0) <= WINDOW_STALE_MS) windows.set(id, entry);
+    }
+    return [...windows].map(([id, entry]) => ({ id, ...entry }));
+  }
+
+  // Rewrites this window's file and deletes files of windows that are long gone.
+  function sendHeartbeat() {
+    writeOwn();
+    let names = [];
+    try {
+      names = fs.readdirSync(windowsDir);
+    } catch { return; }
+    for (const name of names) {
+      const file = path.join(windowsDir, name);
+      if (file === ownFile) continue;
+      const entry = name.endsWith(".json") ? readJson(file, null) : null;
+      // Leftover temp files have no heartbeat, so their modified time stands in.
+      const lastSeen = Number(entry?.heartbeat) || fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs || 0;
+      if (now() - lastSeen > WINDOW_STALE_MS * 4) fs.rmSync(file, { force: true });
+    }
+  }
+
+  // The live window that started first checks GitHub; every window works this out the same way.
+  function checkLeader() {
+    const [first] = listLiveWindows().sort((a, b) => (a.startedAt - b.startedAt) || a.id.localeCompare(b.id));
+    return first.id === windowId;
   }
 
   function markFocused() {
-    writeJsonAtomic(focusFile, { id: windowId, at: now() });
+    own.focusedAt = now();
+    writeOwn();
   }
 
-  // Alerts belong to the window you used last; with none recorded, to the one checking GitHub.
-  function checkAlertsHere(isLeader) {
-    const focused = readJson(focusFile, null)?.id;
-    return focused ? focused === windowId : isLeader;
+  // Alerts belong to the window you used last; if none was used yet, to the one checking GitHub.
+  function checkAlertsHere() {
+    const focused = listLiveWindows().filter(w => w.focusedAt > 0).sort((a, b) => (b.focusedAt - a.focusedAt) || a.id.localeCompare(b.id));
+    return focused.length ? focused[0].id === windowId : checkLeader();
   }
 
-  // Each window lists the PRs it has a Claude terminal open for; republished on a timer so a crashed window's list expires.
-  function publishReviews(urls) {
-    const all = readJson(reviewsFile, {});
-    const fresh = Object.fromEntries(Object.entries(all).filter(([id, entry]) => id !== windowId && now() - (Number(entry?.at) || 0) <= LEADER_STALE_MS));
-    if (urls.length) fresh[windowId] = { at: now(), urls };
-    writeJsonAtomic(reviewsFile, fresh);
+  function setOpenReviews(urls) {
+    own.openReviews = [...urls];
+    writeOwn();
   }
 
   function listReviewsElsewhere() {
-    const all = readJson(reviewsFile, {});
-    const urls = Object.entries(all)
-      .filter(([id, entry]) => id !== windowId && now() - (Number(entry?.at) || 0) <= LEADER_STALE_MS && Array.isArray(entry?.urls))
-      .flatMap(([, entry]) => entry.urls);
+    const urls = listLiveWindows().filter(w => w.id !== windowId).flatMap(w => (Array.isArray(w.openReviews) ? w.openReviews : []));
     return [...new Set(urls.filter(url => typeof url === "string"))];
   }
 
   function releaseWindow() {
-    for (const file of [leaderFile, focusFile]) {
-      if (readJson(file, null)?.id === windowId) fs.rmSync(file, { force: true });
-    }
-    publishReviews([]);
+    fs.rmSync(ownFile, { force: true });
   }
 
-  return { claimLeadership, markFocused, checkAlertsHere, publishReviews, listReviewsElsewhere, releaseWindow, reviewsFile };
+  return { windowsDir, sendHeartbeat, checkLeader, markFocused, checkAlertsHere, setOpenReviews, listReviewsElsewhere, releaseWindow };
 }
 
-module.exports = { createWindowCoordination, LEADER_STALE_MS };
+module.exports = { createWindowCoordination, WINDOW_STALE_MS, HEARTBEAT_MS };

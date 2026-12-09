@@ -9,12 +9,11 @@ const { createPoller } = require("./poller");
 const { createSessionStore } = require("./review-sessions");
 const { DISPLAY_ONLY_KEYS, EVENT_TYPES, SOUNDS, SettingsError, createSettingsStore, readJson, writeJsonAtomic } = require("./settings");
 const { createViews } = require("./views");
-const { createWindowCoordination } = require("./window-coordination");
+const { HEARTBEAT_MS, createWindowCoordination } = require("./window-coordination");
 const { countAttention, listNeedsYou } = require("../media/logic");
 
 // repo: private repos and posting the "started reviewing" comment; read:org: review requests sent to your teams.
 const SCOPES = ["repo", "read:org"];
-const LEADER_CHECK_MS = 15000;
 const FILE_WATCH_MS = 1000;
 const MAX_ALERTS = 5;
 const EVENT_LABELS = {
@@ -69,7 +68,9 @@ function activate(context) {
   const refreshFile = path.join(dir, "refresh.json");
   const settingsStore = createSettingsStore(path.join(dir, "settings.json"));
   const coordination = createWindowCoordination(dir, crypto.randomUUID());
-  const sessionStore = createSessionStore(path.join(dir, "review-sessions.json"), process.env.CLAUDE_CONFIG_DIR || path.join(require("node:os").homedir(), ".claude"));
+  const sessionStore = createSessionStore(path.join(dir, "review-sessions"), process.env.CLAUDE_CONFIG_DIR || path.join(require("node:os").homedir(), ".claude"), {
+    legacyFile: path.join(dir, "review-sessions.json"),
+  });
   let isLeader = false;
   let ui = readJson(uiFile, {});
   let views = null;
@@ -94,7 +95,7 @@ function activate(context) {
     loadSettings: settingsStore.loadSettings,
     iconPath: vscode.Uri.file(path.join(context.extensionPath, "media", "claude.svg")),
     onChange: () => {
-      coordination.publishReviews(claude.listSessions().map(session => session.key));
+      coordination.setOpenReviews(claude.listSessions().map(session => session.key));
       publishSessions();
     },
   });
@@ -148,7 +149,7 @@ function activate(context) {
     if (!fresh.length) return;
     views?.postAll({ type: "events", events: fresh });
     const settings = settingsStore.loadSettings();
-    if (!coordination.checkAlertsHere(isLeader) || checkQuietHours(settings.quiet_hours)) return;
+    if (!coordination.checkAlertsHere() || checkQuietHours(settings.quiet_hours)) return;
     if (settings.sound) playSound(settings.sound_name);
     if (!settings.desktop_notifications) return;
     for (const event of fresh.slice(-MAX_ALERTS)) {
@@ -161,9 +162,9 @@ function activate(context) {
     }
   }
 
-  // Leadership is re-checked on a timer, so another window takes over if this one closes or hangs.
+  // Re-checked on every heartbeat and whenever another window's file changes.
   function updateLeadership() {
-    const leading = coordination.claimLeadership();
+    const leading = coordination.checkLeader();
     if (leading === isLeader) return;
     isLeader = leading;
     if (isLeader) poller.start();
@@ -188,10 +189,26 @@ function activate(context) {
     renderStatus(poller.buildPublicState());
   });
   watchFile(refreshFile, () => { if (isLeader) poller.requestRefresh(); });
-  watchFile(coordination.reviewsFile, publishSessions);
+
+  // The OS reports other windows' changes right away; the heartbeat timer catches anything it misses.
+  let windowsTimer = null;
+  function handleWindowsChange() {
+    clearTimeout(windowsTimer);
+    windowsTimer = setTimeout(() => {
+      updateLeadership();
+      publishSessions();
+    }, 200);
+  }
+  fs.mkdirSync(coordination.windowsDir, { recursive: true });
+  try {
+    const watcher = fs.watch(coordination.windowsDir, handleWindowsChange);
+    watcher.on("error", () => watcher.close());
+    context.subscriptions.push({ dispose: () => watcher.close() });
+  } catch { /* the heartbeat still keeps windows in step */ }
 
   function requestRefresh() {
     if (isLeader) poller.requestRefresh();
+    // Only a nudge for the checking window; if two windows write at once, nothing is lost.
     else writeJsonAtomic(refreshFile, { at: Date.now() });
   }
 
@@ -268,15 +285,18 @@ function activate(context) {
     vscode.window.onDidChangeWindowState(state => { if (state.focused) coordination.markFocused(); }),
   );
   if (vscode.window.state.focused) coordination.markFocused();
+  coordination.sendHeartbeat();
   updateLeadership();
-  const leaderTimer = setInterval(() => {
+  // Files from the old shared-file coordination.
+  for (const name of ["leader.json", "focus.json", "open-reviews.json"]) fs.rmSync(path.join(dir, name), { force: true });
+  const heartbeatTimer = setInterval(() => {
+    coordination.sendHeartbeat();
     updateLeadership();
-    const open = claude.listSessions().map(session => session.key);
-    if (open.length) coordination.publishReviews(open);
-  }, LEADER_CHECK_MS);
+  }, HEARTBEAT_MS);
   context.subscriptions.push({
     dispose: () => {
-      clearInterval(leaderTimer);
+      clearInterval(heartbeatTimer);
+      clearTimeout(windowsTimer);
       poller.stop();
       coordination.releaseWindow();
     },
