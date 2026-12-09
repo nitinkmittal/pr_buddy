@@ -7,13 +7,15 @@ const { readJson, writeJsonAtomic } = require("./settings");
 // A window that hasn't rewritten its file for this long is gone (closed, crashed or hung).
 const WINDOW_STALE_MS = 30000;
 const HEARTBEAT_MS = 10000;
+// A reservation covers posting the GitHub comment and opening the terminal; one left behind by a failed start expires.
+const RESERVATION_MS = 120000;
 const WINDOW_ID = /^[A-Za-z0-9-]{1,64}$/;
 
 function createWindowCoordination(dir, windowId, { now = Date.now } = {}) {
   if (!WINDOW_ID.test(windowId)) throw new Error("Bad window id");
   const windowsDir = path.join(dir, "windows");
   const ownFile = path.join(windowsDir, `${windowId}.json`);
-  const own = { startedAt: now(), heartbeat: now(), focusedAt: 0, openReviews: [] };
+  const own = { startedAt: now(), heartbeat: now(), focusedAt: 0, openReviews: [], reservations: {} };
 
   function writeOwn() {
     own.heartbeat = now();
@@ -75,16 +77,48 @@ function createWindowCoordination(dir, windowId, { now = Date.now } = {}) {
     writeOwn();
   }
 
+  // PRs another live window has a review open for, or is starting one for.
   function listReviewsElsewhere() {
-    const urls = listLiveWindows().filter(w => w.id !== windowId).flatMap(w => (Array.isArray(w.openReviews) ? w.openReviews : []));
-    return [...new Set(urls.filter(url => typeof url === "string"))];
+    const urls = listLiveWindows().filter(w => w.id !== windowId).flatMap(w => [...listOpen(w), ...Object.keys(listReservations(w))]);
+    return [...new Set(urls)];
+  }
+
+  function listOpen(w) {
+    return Array.isArray(w.openReviews) ? w.openReviews.filter(url => typeof url === "string") : [];
+  }
+
+  function listReservations(w) {
+    const entries = w.reservations && typeof w.reservations === "object" ? Object.entries(w.reservations) : [];
+    return Object.fromEntries(entries.filter(([, at]) => Number.isFinite(at) && now() - at <= RESERVATION_MS));
+  }
+
+  // Claims the right to start a review of this PR: write our reservation first, then back off if any other window
+  // has one or has the review open. Whichever window writes second always sees the first, so two can never both win;
+  // if both write before either reads, both back off and a second click settles it.
+  function reserveReview(url) {
+    if (own.openReviews.includes(url)) return true;
+    own.reservations = { ...listReservations(own), [url]: listReservations(own)[url] ?? now() };
+    writeOwn();
+    const taken = listLiveWindows().some(w => w.id !== windowId && (listOpen(w).includes(url) || url in listReservations(w)));
+    if (taken) releaseReservation(url);
+    return !taken;
+  }
+
+  function releaseReservation(url) {
+    if (!(url in own.reservations)) return;
+    const { [url]: _released, ...rest } = own.reservations;
+    own.reservations = rest;
+    writeOwn();
   }
 
   function releaseWindow() {
     fs.rmSync(ownFile, { force: true });
   }
 
-  return { windowsDir, sendHeartbeat, checkLeader, markFocused, checkAlertsHere, setOpenReviews, listReviewsElsewhere, releaseWindow };
+  return {
+    windowsDir, sendHeartbeat, checkLeader, markFocused, checkAlertsHere,
+    setOpenReviews, listReviewsElsewhere, reserveReview, releaseReservation, releaseWindow,
+  };
 }
 
-module.exports = { createWindowCoordination, WINDOW_STALE_MS, HEARTBEAT_MS };
+module.exports = { createWindowCoordination, WINDOW_STALE_MS, HEARTBEAT_MS, RESERVATION_MS };

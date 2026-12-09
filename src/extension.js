@@ -109,9 +109,9 @@ function activate(context) {
     return [...here, ...elsewhere];
   }
 
-  // Checked by the extension, not just the page, so two windows clicking at once can't both start.
-  function checkReviewElsewhere(url) {
-    return !claude.listSessions().some(session => session.key === url) && coordination.listReviewsElsewhere().includes(url);
+  // Held from the GitHub comment until the terminal is open, so two windows clicking at once can't both start.
+  function reserveReview(url) {
+    return claude.listSessions().some(session => session.key === url) || coordination.reserveReview(url);
   }
 
   function publishSessions() {
@@ -245,20 +245,28 @@ function activate(context) {
       case "claim": {
         // Only PRs on the dashboard, so this can't comment anywhere else.
         if (typeof message.prId !== "string" || !poller.findPr(message.prId)) return { error: "That PR isn't on your dashboard." };
-        if (checkReviewElsewhere(poller.findPr(message.prId).url)) return { status: "elsewhere" };
+        const prUrl = poller.findPr(message.prId).url;
+        if (!reserveReview(prUrl)) return { status: "elsewhere" };
+        let result;
         try {
-          return await poller.claimReview(message.prId, message.force === true);
+          result = await poller.claimReview(message.prId, message.force === true);
         } catch (err) {
-          return { error: `GitHub said: ${err.message || err.name}` };
-        } finally {
-          requestRefresh();
+          result = { error: `GitHub said: ${err.message || err.name}` };
         }
+        // Kept on success until startReview opens the terminal; otherwise the page asks first, and asking again reserves again.
+        if (result?.status !== "ok") coordination.releaseReservation(prUrl);
+        requestRefresh();
+        return result;
       }
       case "clearEvents":
         return poller.clearEvents();
       case "startReview":
-        if (checkReviewElsewhere(String(message.url))) return { ok: false, error: REVIEW_ELSEWHERE };
-        return claude.startReview(String(message.url), { fresh: message.fresh === true, run: message.run !== false });
+        if (!reserveReview(String(message.url))) return { ok: false, error: REVIEW_ELSEWHERE };
+        try {
+          return await claude.startReview(String(message.url), { fresh: message.fresh === true, run: message.run !== false });
+        } finally {
+          coordination.releaseReservation(String(message.url));
+        }
       case "showReview":
         return claude.showReview(String(message.url));
       case "listResumable":

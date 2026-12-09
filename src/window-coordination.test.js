@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
-const { WINDOW_STALE_MS, createWindowCoordination } = require("./window-coordination");
+const { RESERVATION_MS, WINDOW_STALE_MS, createWindowCoordination } = require("./window-coordination");
 const { createTempDir } = require("./test-helpers");
 
 function createWindows(dir, ids, clock) {
@@ -89,4 +89,80 @@ test("junk in the windows folder is ignored", () => {
   assert.ok(a.checkLeader());
   assert.deepStrictEqual(a.listReviewsElsewhere(), []);
   assert.throws(() => createWindowCoordination(dir, "../escape"));
+});
+
+const PR = "https://github.com/o/r/pull/7";
+
+test("of two windows starting the same review one after the other, only the first may", () => {
+  const clock = { now: 1000 };
+  const [a, b] = createWindows(createTempDir("reserve-sequential"), ["a", "b"], clock);
+  assert.ok(a.reserveReview(PR));
+  assert.ok(!b.reserveReview(PR));
+  assert.deepStrictEqual(b.listReviewsElsewhere(), [PR]);
+  // Asking again doesn't lose a reservation you already hold.
+  assert.ok(a.reserveReview(PR));
+});
+
+// Simulates a window that has written its reservation but hasn't read the others yet.
+function writeReservation(dir, id, url, at) {
+  const file = path.join(dir, "windows", `${id}.json`);
+  const entry = JSON.parse(fs.readFileSync(file, "utf8"));
+  fs.writeFileSync(file, JSON.stringify({ ...entry, reservations: { [url]: at } }));
+}
+
+test("a window that wrote first wins even if the other window reads first", () => {
+  const clock = { now: 1000 };
+  const dir = createTempDir("reserve-write-first");
+  const [a, b] = createWindows(dir, ["a", "b"], clock);
+  writeReservation(dir, "b", PR, clock.now);
+  // a writes and reads, sees b, backs off; then b reads and finds the PR free.
+  assert.ok(!a.reserveReview(PR));
+  assert.ok(b.reserveReview(PR));
+});
+
+test("if both windows write before either reads, both back off and a second click wins", () => {
+  const clock = { now: 1000 };
+  const dir = createTempDir("reserve-simultaneous");
+  const [a, b] = createWindows(dir, ["a", "b"], clock);
+  writeReservation(dir, "b", PR, clock.now);
+  assert.ok(!a.reserveReview(PR));
+  // b reads before a's back-off is written.
+  writeReservation(dir, "a", PR, clock.now);
+  writeReservation(dir, "b", PR, clock.now);
+  assert.ok(!b.reserveReview(PR));
+  a.releaseReservation(PR);
+  assert.ok(a.reserveReview(PR));
+  assert.ok(!b.reserveReview(PR));
+});
+
+test("a review open in another window can't be started here", () => {
+  const clock = { now: 1000 };
+  const [a, b] = createWindows(createTempDir("reserve-open"), ["a", "b"], clock);
+  a.setOpenReviews([PR]);
+  assert.ok(!b.reserveReview(PR));
+  assert.ok(a.reserveReview(PR));
+});
+
+test("a released reservation frees the PR for other windows", () => {
+  const clock = { now: 1000 };
+  const [a, b] = createWindows(createTempDir("reserve-release"), ["a", "b"], clock);
+  assert.ok(a.reserveReview(PR));
+  a.releaseReservation(PR);
+  assert.deepStrictEqual(b.listReviewsElsewhere(), []);
+  assert.ok(b.reserveReview(PR));
+});
+
+test("a reservation left behind expires, and one from a crashed window goes with it", () => {
+  const clock = { now: 1000 };
+  const [a, b, c] = createWindows(createTempDir("reserve-expiry"), ["a", "b", "c"], clock);
+  assert.ok(a.reserveReview(PR));
+  clock.now += RESERVATION_MS + 1;
+  a.sendHeartbeat();
+  b.sendHeartbeat();
+  assert.ok(b.reserveReview(PR));
+  b.releaseReservation(PR);
+  assert.ok(c.reserveReview("https://github.com/o/r/pull/8"));
+  clock.now += WINDOW_STALE_MS + 1;
+  b.sendHeartbeat();
+  assert.ok(b.reserveReview("https://github.com/o/r/pull/8"));
 });
