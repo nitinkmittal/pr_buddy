@@ -1,0 +1,268 @@
+// PR Buddy for VS Code: watches GitHub for PRs that need you, alerts you, and starts Claude reviews in a terminal.
+const vscode = require("vscode");
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+const path = require("node:path");
+const { execFile } = require("node:child_process");
+const { createClaudeTerminals } = require("./claude-terminals");
+const { createPoller } = require("./poller");
+const { createSessionStore } = require("./review-sessions");
+const { DISPLAY_ONLY_KEYS, EVENT_TYPES, SOUNDS, SettingsError, createSettingsStore, readJson, writeJsonAtomic } = require("./settings");
+const { createViews } = require("./views");
+const { createWindowCoordination } = require("./window-coordination");
+const { countAttention, listNeedsYou } = require("../media/logic");
+
+// repo: private repos and posting the "started reviewing" comment; read:org: review requests sent to your teams.
+const SCOPES = ["repo", "read:org"];
+const LEADER_CHECK_MS = 15000;
+const FILE_WATCH_MS = 1000;
+const MAX_ALERTS = 5;
+const EVENT_LABELS = {
+  review_requested: ["👀", "Review requested"],
+  review_request_cleared: ["🧹", "Review request cleared"],
+  new_commits: ["🔁", "New commits to review"],
+  approved: ["🎉", "Approved"],
+  changes_requested: ["✋", "Changes requested"],
+  commented: ["💬", "New comment"],
+  checks_failed: ["❌", "Checks failing"],
+  checks_passed: ["✅", "Checks passed"],
+  merge_conflict: ["⚠️", "Merge conflict"],
+  pr_merged: ["🟣", "Merged"],
+  pr_closed: ["🚫", "Closed"],
+};
+
+// github.com uses VS Code's GitHub sign-in; anything else its GitHub Enterprise sign-in (set github-enterprise.uri).
+function resolveAuthProvider(graphqlUrl) {
+  try {
+    return new URL(graphqlUrl).hostname === "api.github.com" ? "github" : "github-enterprise";
+  } catch {
+    return "github";
+  }
+}
+
+function checkQuietHours(quiet) {
+  if (!quiet?.enabled) return false;
+  const now = new Date();
+  const minutes = now.getHours() * 60 + now.getMinutes();
+  const [start, end] = [quiet.start, quiet.end].map(t => t.split(":").map(Number)).map(([h, m]) => h * 60 + m);
+  // Overnight windows (e.g. 19:00 → 08:00) wrap past midnight.
+  return start <= end ? minutes >= start && minutes < end : minutes >= start || minutes < end;
+}
+
+function playSound(name) {
+  const file = `/System/Library/Sounds/${SOUNDS.includes(name) ? name : "Tink"}.aiff`;
+  if (process.platform === "darwin" && fs.existsSync(file)) execFile("afplay", [file], () => {});
+}
+
+// Only web pages go to the browser (never file: or command links).
+function openWebPage(url) {
+  let parsed = null;
+  try { parsed = new URL(url); } catch { /* ignored */ }
+  if (parsed?.protocol === "https:" || parsed?.protocol === "http:") vscode.env.openExternal(vscode.Uri.parse(parsed.href));
+}
+
+function activate(context) {
+  const dir = context.globalStorageUri.fsPath;
+  fs.mkdirSync(dir, { recursive: true });
+  const stateFile = path.join(dir, "state.json");
+  const uiFile = path.join(dir, "ui.json");
+  const refreshFile = path.join(dir, "refresh.json");
+  const settingsStore = createSettingsStore(path.join(dir, "settings.json"));
+  const coordination = createWindowCoordination(dir, crypto.randomUUID());
+  const sessionStore = createSessionStore(path.join(dir, "review-sessions.json"), process.env.CLAUDE_CONFIG_DIR || path.join(require("node:os").homedir(), ".claude"));
+  let isLeader = false;
+  let ui = readJson(uiFile, {});
+  let views = null;
+  // Events already shown (or there before this window opened), so each is announced once.
+  const seenEvents = new Set();
+
+  async function getToken({ ask = false } = {}) {
+    const provider = resolveAuthProvider(settingsStore.loadSettings().github_graphql_url);
+    try {
+      const session = await vscode.authentication.getSession(provider, SCOPES, ask ? { createIfNone: true } : { silent: true });
+      return session?.accessToken || "";
+    } catch {
+      return "";
+    }
+  }
+
+  const poller = createPoller({ stateFile, settingsStore, getToken, onChange: state => publishState(state) });
+  for (const event of poller.buildPublicState().events) seenEvents.add(event.id);
+
+  const claude = createClaudeTerminals({
+    sessionStore,
+    loadSettings: settingsStore.loadSettings,
+    iconPath: vscode.Uri.file(path.join(context.extensionPath, "media", "claude.svg")),
+    onChange: () => views?.postAll({ type: "reviews", sessions: claude.listSessions() }),
+  });
+
+  const statusItem = vscode.window.createStatusBarItem("prBuddy.status", vscode.StatusBarAlignment.Left, 50);
+  statusItem.name = "PR Buddy";
+  statusItem.command = "prBuddy.openDashboard";
+  statusItem.show();
+
+  function renderStatus(state) {
+    if (!state.signed_in) {
+      statusItem.text = "$(github) Sign in to PR Buddy";
+      statusItem.tooltip = "PR Buddy needs your GitHub sign-in to watch your PRs";
+      statusItem.command = "prBuddy.signIn";
+      statusItem.backgroundColor = undefined;
+      views?.setBadge(0);
+      return;
+    }
+    statusItem.command = "prBuddy.openDashboard";
+    const needsYou = listNeedsYou(state, ui).length;
+    const attention = countAttention(state, ui);
+    const parts = [`${needsYou} PR${needsYou === 1 ? "" : "s"} need${needsYou === 1 ? "s" : ""} your review`];
+    if (attention) parts.push(`${attention} of yours need${attention === 1 ? "s" : ""} you`);
+    statusItem.text = state.error ? "$(warning) PR Buddy" : `$(git-pull-request) ${needsYou}${attention ? ` · ${attention}` : ""}`;
+    statusItem.tooltip = state.error ? `PR Buddy can't reach GitHub: ${state.error}` : `PR Buddy: ${parts.join(", ")}`;
+    statusItem.backgroundColor = needsYou ? new vscode.ThemeColor("statusBarItem.warningBackground") : undefined;
+    views?.setBadge(needsYou, parts[0]);
+  }
+
+  function publishState(state) {
+    renderStatus(state);
+    views?.postAll({ type: "state", state });
+    announceNewEvents(state.events);
+  }
+
+  function announceNewEvents(events) {
+    const fresh = events.filter(e => !seenEvents.has(e.id)).reverse();
+    for (const event of fresh) seenEvents.add(event.id);
+    if (!fresh.length) return;
+    views?.postAll({ type: "events", events: fresh });
+    const settings = settingsStore.loadSettings();
+    if (!coordination.checkAlertsHere(isLeader) || checkQuietHours(settings.quiet_hours)) return;
+    if (settings.sound) playSound(settings.sound_name);
+    if (!settings.desktop_notifications) return;
+    for (const event of fresh.slice(-MAX_ALERTS)) {
+      const [icon, label] = EVENT_LABELS[event.type] || ["", event.type];
+      const text = `${icon} ${label}: ${event.pr.repo}#${event.pr.number} “${event.pr.title}”. ${event.message}`;
+      vscode.window.showInformationMessage(text, "Open PR", "Dashboard").then(choice => {
+        if (choice === "Open PR") openWebPage(event.pr.url);
+        if (choice === "Dashboard") views.openDashboard();
+      });
+    }
+  }
+
+  // Leadership is re-checked on a timer, so another window takes over if this one closes or hangs.
+  function updateLeadership() {
+    const leading = coordination.claimLeadership();
+    if (leading === isLeader) return;
+    isLeader = leading;
+    if (isLeader) poller.start();
+    else poller.stop();
+  }
+
+  // Windows that don't check GitHub follow the one that does through its state file.
+  function watchFile(file, onChange) {
+    const listener = (curr, prev) => { if (curr.mtimeMs !== prev.mtimeMs) onChange(); };
+    fs.watchFile(file, { interval: FILE_WATCH_MS }, listener);
+    context.subscriptions.push({ dispose: () => fs.unwatchFile(file, listener) });
+  }
+
+  watchFile(stateFile, () => {
+    if (isLeader) return;
+    poller.loadState();
+    publishState(poller.buildPublicState());
+  });
+  watchFile(uiFile, () => {
+    ui = readJson(uiFile, {});
+    views?.postAll({ type: "ui", ui });
+    renderStatus(poller.buildPublicState());
+  });
+  watchFile(refreshFile, () => { if (isLeader) poller.requestRefresh(); });
+
+  function requestRefresh() {
+    if (isLeader) poller.requestRefresh();
+    else writeJsonAtomic(refreshFile, { at: Date.now() });
+  }
+
+  async function signIn() {
+    if (await getToken({ ask: true })) requestRefresh();
+  }
+
+  async function handleMessage(message) {
+    switch (message.type) {
+      case "ready":
+        return { state: poller.buildPublicState(), ui, sessions: claude.listSessions(), resumable: claude.listResumable() };
+      case "getSettings":
+        return { settings: settingsStore.loadSettings(), event_types: EVENT_TYPES, sounds: SOUNDS };
+      case "saveSettings": {
+        let saved;
+        try {
+          saved = settingsStore.saveSettings(message.update);
+        } catch (err) {
+          if (err instanceof SettingsError) return { error: err.message };
+          throw err;
+        }
+        if (Object.keys(message.update || {}).some(key => !DISPLAY_ONLY_KEYS.has(key))) requestRefresh();
+        publishState(poller.buildPublicState());
+        return { settings: saved };
+      }
+      case "refresh":
+        return requestRefresh();
+      case "claim": {
+        // Only PRs on the dashboard, so this can't comment anywhere else.
+        if (typeof message.prId !== "string" || !poller.findPr(message.prId)) return { error: "That PR isn't on your dashboard." };
+        try {
+          return await poller.claimReview(message.prId, message.force === true);
+        } catch (err) {
+          return { error: `GitHub said: ${err.message || err.name}` };
+        } finally {
+          requestRefresh();
+        }
+      }
+      case "clearEvents":
+        return poller.clearEvents();
+      case "startReview":
+        return claude.startReview(String(message.url), { fresh: message.fresh === true, run: message.run !== false });
+      case "showReview":
+        return claude.showReview(String(message.url));
+      case "listResumable":
+        return claude.listResumable();
+      case "previewSound":
+        return playSound(String(message.name));
+      case "openUrl":
+        return openWebPage(String(message.url));
+      case "saveUi":
+        ui = message.ui && typeof message.ui === "object" ? message.ui : {};
+        writeJsonAtomic(uiFile, ui);
+        return renderStatus(poller.buildPublicState());
+      case "openDashboard":
+        return views.openDashboard(message.tab);
+      case "signIn":
+        return signIn();
+      default:
+        return undefined;
+    }
+  }
+
+  views = createViews({ context, handleMessage, getTheme: () => settingsStore.loadSettings().theme });
+  renderStatus(poller.buildPublicState());
+
+  context.subscriptions.push(
+    statusItem,
+    { dispose: () => claude.dispose() },
+    vscode.commands.registerCommand("prBuddy.openDashboard", () => views.openDashboard()),
+    vscode.commands.registerCommand("prBuddy.checkNow", requestRefresh),
+    vscode.commands.registerCommand("prBuddy.signIn", signIn),
+    vscode.authentication.onDidChangeSessions(() => requestRefresh()),
+    vscode.window.onDidChangeWindowState(state => { if (state.focused) coordination.markFocused(); }),
+  );
+  if (vscode.window.state.focused) coordination.markFocused();
+  updateLeadership();
+  const leaderTimer = setInterval(updateLeadership, LEADER_CHECK_MS);
+  context.subscriptions.push({
+    dispose: () => {
+      clearInterval(leaderTimer);
+      poller.stop();
+      coordination.releaseWindow();
+    },
+  });
+}
+
+function deactivate() {}
+
+module.exports = { activate, deactivate };

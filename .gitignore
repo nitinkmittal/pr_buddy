@@ -1,9 +1,7 @@
 .env
 tmp/
 data/
-__pycache__/
-*.pyc
-.pytest_cache/
+dist/
 .DS_Store
 certs/*.crt
 desk/node_modules/

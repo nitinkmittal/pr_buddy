@@ -1,8 +1,0 @@
-# Keep the token, local data and the desk app (with its node_modules) out of the build context.
-.env
-data
-tmp
-desk
-.git
-**/__pycache__
-.pytest_cache

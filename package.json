@@ -1,0 +1,44 @@
+{
+  "name": "pr-buddy",
+  "displayName": "PR Buddy",
+  "description": "Watches GitHub for PRs that need you, alerts you in VS Code, and starts Claude reviews in a terminal.",
+  "version": "2.0.0",
+  "publisher": "local",
+  "private": true,
+  "license": "UNLICENSED",
+  "icon": "media/icon.png",
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "categories": ["Other"],
+  "main": "./src/extension.js",
+  "activationEvents": ["onStartupFinished"],
+  "extensionKind": ["ui"],
+  "contributes": {
+    "commands": [
+      { "command": "prBuddy.openDashboard", "title": "Open Dashboard", "category": "PR Buddy", "icon": "$(dashboard)" },
+      { "command": "prBuddy.checkNow", "title": "Check GitHub Now", "category": "PR Buddy", "icon": "$(refresh)" },
+      { "command": "prBuddy.signIn", "title": "Sign In to GitHub", "category": "PR Buddy" }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        { "id": "prBuddy", "title": "PR Buddy", "icon": "media/bot.svg" }
+      ]
+    },
+    "views": {
+      "prBuddy": [
+        { "type": "webview", "id": "prBuddy.bot", "name": "PR Buddy" }
+      ]
+    },
+    "menus": {
+      "view/title": [
+        { "command": "prBuddy.checkNow", "when": "view == prBuddy.bot", "group": "navigation@1" },
+        { "command": "prBuddy.openDashboard", "when": "view == prBuddy.bot", "group": "navigation@2" }
+      ]
+    }
+  },
+  "scripts": {
+    "test": "node --test \"src/**/*.test.js\"",
+    "package": "npx --yes @vscode/vsce@3 package --allow-missing-repository --skip-license -o dist/pr-buddy.vsix"
+  }
+}
