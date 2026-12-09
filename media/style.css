@@ -270,6 +270,8 @@ body[data-layout="sidebar"] { overflow: hidden; }
 body[data-layout="sidebar"] .topbar, body[data-layout="sidebar"] .banner,
 body[data-layout="sidebar"] .workspace, body[data-layout="sidebar"] .facets { display: none !important; }
 body[data-layout="sidebar"] .layout { display: block; padding: 0; }
+/* The side panel already shows the bot, so the dashboard keeps only the filters. */
+body:not([data-layout="sidebar"]) .hero { display: none; }
 body[data-layout="sidebar"] .sidebar { position: static; max-height: none; }
 body[data-layout="sidebar"] .buddy { border: none; border-radius: 0; box-shadow: none; height: 100vh; padding: 12px 14px; gap: 10px; background: transparent; }
 body[data-layout="sidebar"] .buddy-top { flex-direction: row; align-items: center; }

@@ -569,16 +569,21 @@ function resolveMood(s) {
   return checkQuietHours() ? "sleepy" : "chill";
 }
 
+// The counts sit right below the bubble, so it points at one PR instead of repeating them.
 function buildIdleMessage(s) {
-  if (!s.signed_in) return "Sign in to GitHub and I'll start watching your PRs.";
-  if (s.error) return `I can't reach GitHub: ${s.error}`;
-  if (!s.last_poll) return "Checking GitHub…";
-  const parts = [];
-  const needsYou = listNeedsYou().length;
-  if (needsYou) parts.push(`${needsYou} PR${needsYou > 1 ? "s" : ""} need${needsYou > 1 ? "" : "s"} your review.`);
-  const attention = countAttention();
-  if (attention) parts.push(`${attention} of yours need${attention > 1 ? "" : "s"} you.`);
-  return parts.length ? parts.join(" ") : "All clear. Nothing needs you right now ✨";
+  if (!s.signed_in) return { text: "Sign in to GitHub and I'll start watching your PRs." };
+  if (s.error) return { text: `I can't reach GitHub: ${s.error}` };
+  if (!s.last_poll) return { text: "Checking GitHub…" };
+  const oldest = [...listNeedsYou()].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))[0];
+  if (oldest) return { text: `Waiting longest: “${oldest.title}”, opened ${formatRelativeTime(oldest.created_at)}`, url: oldest.url };
+  const mine = listMine().find(pr => ATTENTION_STATUSES.has(pr.status));
+  if (mine) return { text: `Yours needs you: “${mine.title}”`, url: mine.url };
+  return { text: "All clear. Nothing needs you right now ✨" };
+}
+
+function showIdleBubble(s) {
+  const { text, url } = buildIdleMessage(s);
+  showBubble(text, url);
 }
 
 function renderBuddy(s) {
@@ -601,7 +606,7 @@ function renderBuddy(s) {
   const sortedMine = [...mine].sort((a, b) => ATTENTION_STATUSES.has(b.status) - ATTENTION_STATUSES.has(a.status));
   renderMiniList(findInBuddy("#mini-mine"), sortedMine.slice(0, 8), "mine", "No open PRs");
   findInBuddy("[data-action='sign-in']").hidden = s.signed_in;
-  if (!bubbleTimer) showBubble(buildIdleMessage(s));
+  if (!bubbleTimer) showIdleBubble(s);
 }
 
 function renderQuota(s) {
@@ -654,7 +659,7 @@ function runBubbleQueue() {
   const next = bubbleQueue.shift();
   if (!next) {
     bubbleTimer = null;
-    if (state) showBubble(buildIdleMessage(state));
+    if (state) showIdleBubble(state);
     return;
   }
   const [icon] = EVENT_LABELS[next.type] || ["•"];
