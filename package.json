@@ -37,7 +37,8 @@
     "media/claude.svg"
   ],
   "activationEvents": [
-    "onStartupFinished"
+    "onStartupFinished",
+    "onWebviewPanel:prBuddy.dashboard"
   ],
   "extensionKind": [
     "ui"

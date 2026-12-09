@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const SIDEBAR_VIEW = "prBuddy.bot";
+const DASHBOARD_VIEW = "prBuddy.dashboard";
 
 function buildHtml(webview, mediaDir, { layout, tab, theme }) {
   const nonce = crypto.randomBytes(16).toString("base64");
@@ -45,21 +46,26 @@ function createViews({ context, handleMessage, getTheme }) {
     });
   }
 
-  function openDashboard(tab) {
-    if (panel) {
-      if (tab) panel.webview.postMessage({ type: "tab", tab });
-      panel.reveal();
-      return;
-    }
-    panel = vscode.window.createWebviewPanel("prBuddy.dashboard", "PR Buddy", vscode.ViewColumn.Active, { retainContextWhenHidden: true });
+  // Wires a dashboard tab to this extension: a new one, or one VS Code kept open across an extension restart.
+  function adoptPanel(next, tab) {
+    panel = next;
     panel.iconPath = vscode.Uri.file(path.join(mediaDir, "icon.png"));
     const webview = panel.webview;
     const listener = bindWebview(webview, "dashboard", tab);
     panel.onDidDispose(() => {
       webviews.delete(webview);
       listener.dispose();
-      panel = null;
+      if (panel === next) panel = null;
     });
+  }
+
+  function openDashboard(tab) {
+    if (panel) {
+      if (tab) panel.webview.postMessage({ type: "tab", tab });
+      panel.reveal();
+      return;
+    }
+    adoptPanel(vscode.window.createWebviewPanel(DASHBOARD_VIEW, "PR Buddy", vscode.ViewColumn.Active, { retainContextWhenHidden: true }), tab);
   }
 
   const provider = {
@@ -86,6 +92,13 @@ function createViews({ context, handleMessage, getTheme }) {
   }
 
   context.subscriptions.push(vscode.window.registerWebviewViewProvider(SIDEBAR_VIEW, provider, { webviewOptions: { retainContextWhenHidden: true } }));
+  // Without this, a dashboard left open across a reload or extension restart stays on screen but nothing answers it.
+  context.subscriptions.push(vscode.window.registerWebviewPanelSerializer(DASHBOARD_VIEW, {
+    deserializeWebviewPanel: async restored => {
+      if (panel) restored.dispose();
+      else adoptPanel(restored);
+    },
+  }));
   return { openDashboard, postAll, setBadge };
 }
 

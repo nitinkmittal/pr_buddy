@@ -57,11 +57,21 @@ const findEl = (sel, root = document) => root.querySelector(sel);
 const buddyEl = findEl("#buddy");
 const findInBuddy = sel => buddyEl.querySelector(sel);
 
-// Asks the extension to do something and resolves with its answer.
+// Calls that wait on GitHub or a clone get longer to answer.
+const SLOW_CALLS = new Set(["claim", "startReview", "refresh", "signIn"]);
+
+// Asks the extension to do something and resolves with its answer, or null if it never answers.
 function callExtension(type, payload = {}) {
   const id = nextCallId++;
   vscodeApi.postMessage({ type, id, ...payload });
-  return new Promise(resolve => pendingCalls.set(id, resolve));
+  return new Promise(resolve => {
+    const timer = setTimeout(() => {
+      pendingCalls.delete(id);
+      showMessage("PR Buddy isn't answering this page. Close this tab and open the dashboard again, or reload the window.");
+      resolve(null);
+    }, SLOW_CALLS.has(type) ? 90000 : 8000);
+    pendingCalls.set(id, result => { clearTimeout(timer); resolve(result); });
+  });
 }
 
 /* Helpers */
@@ -795,6 +805,7 @@ function readSettingsForm() {
 
 async function loadSettings() {
   const data = await callExtension("getSettings");
+  if (!data?.settings) throw new Error("PR Buddy didn't send its settings.");
   settings = data.settings;
   fillSettingsForm(settings, data.event_types, data.sounds);
 }
