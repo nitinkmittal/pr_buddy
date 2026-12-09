@@ -3,4 +3,4 @@ tmp/
 data/
 dist/
 .DS_Store
-certs/*.crt
+certs/
